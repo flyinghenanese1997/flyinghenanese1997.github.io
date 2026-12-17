@@ -622,8 +622,6 @@
 
   function startPlay() {
     global.SoundFX.unlock();
-    global.SoundFX.setBgmTempo(1.0);
-    global.SoundFX.startBgm('yeshanghai');
     resetGame();
     overlayTitle.classList.add('hidden');
     overlayEnd.classList.add('hidden');
@@ -632,8 +630,15 @@
     state.comicPanelAge = 0;
     btnSkip.classList.remove('hidden');
     actionPads.classList.add('hidden');
-    global.SoundFX.comicPop();
-    spawnDanmakuWave('dm_intro_', { count: 7, hype: 1, interval: 0.72, baseDelay: 1.6, accentColor: '#ffd166' });
+    global.SoundFX.setBgmTempo(1.0);
+    global.SoundFX.startBgm('yeshanghai', {
+      restart: true,
+      onEnded: () => {
+        if (state.mode === 'INTRO' && state.comicPanel === 1) {
+          advanceComicPanel();
+        }
+      }
+    });
   }
 
   function advanceComicPanel() {
@@ -643,8 +648,12 @@
       state.comicPanelAge = 0;
       if (state.comicPanel === 2) {
         global.SoundFX.setBgmTempo(1.0);
-        global.SoundFX.startBgm('susanna');
+        global.SoundFX.startBgm('susanna', { restart: true });
         global.SoundFX.comicPop();
+        if (!state.scriptFlags.introDmFired) {
+          state.scriptFlags.introDmFired = true;
+          spawnDanmakuWave('dm_intro_', { count: 7, hype: 1, interval: 0.65, baseDelay: 0.35, accentColor: '#ffd166' });
+        }
       } else if (state.comicPanel === 3) {
         global.SoundFX.cameraShutter();
       } else if (state.comicPanel === 4) {
@@ -732,7 +741,17 @@
     if (state.mode === 'INTRO') {
       state.phaseTime += dt;
       state.comicPanelAge = (state.comicPanelAge || 0) + dt;
-      const panelDuration = state.comicPanel === 1 ? 3.0 : state.comicPanel === 4 ? 2.6 : 2.4;
+      if (state.comicPanel === 1) {
+        // Play the full ~8.36s Ye Shanghai clip and jump to panel 2 on audio ended (or user click anytime)
+        const usingRealTrack = global.SoundFX.isCustomTrackActive('yeshanghai');
+        const trackDur = global.SoundFX.getCustomTrackDuration('yeshanghai');
+        const fallbackDuration = usingRealTrack ? (trackDur ? trackDur + 2.5 : 12.0) : 4.0;
+        if (state.comicPanelAge >= fallbackDuration) {
+          advanceComicPanel();
+        }
+        return;
+      }
+      const panelDuration = state.comicPanel === 4 ? 2.6 : 2.4;
       if (state.comicPanelAge >= panelDuration) {
         advanceComicPanel();
       }

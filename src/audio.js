@@ -62,22 +62,39 @@
 
   // Optional custom MP3 drop-in support (assets/audio/ye_shanghai.mp3 & oh_susanna.mp3)
   const customAudio = {
-    yeshanghai: { el: null, ready: false },
-    susanna: { el: null, ready: false }
+    yeshanghai: { el: null, ready: false, failed: false, preferFile: true, loop: false, volume: 0.78 },
+    susanna: { el: null, ready: false, failed: false, preferFile: false, loop: true, volume: 0.5 }
   };
+
+  let onBgmEnded = null;
 
   function probeCustomTrack(name, path) {
     try {
+      const cfg = customAudio[name];
       const el = new Audio();
-      el.loop = true;
-      el.volume = 0.5;
+      el.preload = 'auto';
+      el.loop = cfg.loop;
+      el.volume = cfg.volume;
+      el.addEventListener('loadedmetadata', () => {
+        cfg.ready = true;
+      });
       el.addEventListener('canplaythrough', () => {
-        customAudio[name].ready = true;
+        cfg.ready = true;
+      });
+      el.addEventListener('error', () => {
+        cfg.failed = true;
+      });
+      el.addEventListener('ended', () => {
+        if (bgm.playing && bgm.track === name && typeof onBgmEnded === 'function') {
+          const cb = onBgmEnded;
+          onBgmEnded = null;
+          cb();
+        }
       });
       el.src = path;
-      customAudio[name].el = el;
+      cfg.el = el;
     } catch (_e) {
-      // Ignore audio probe failures; synth fallback handles everything
+      customAudio[name].failed = true;
     }
   }
   probeCustomTrack('yeshanghai', './assets/audio/ye_shanghai.mp3');
@@ -218,62 +235,89 @@
     }
   }
 
+  function startSynthBgm(track, switching) {
+    stopAllCustomAudio();
+    const c = ensureCtx();
+    if (!c) return;
+    if (bgm.timerId && !switching) return;
+    if (bgm.timerId) {
+      clearInterval(bgm.timerId);
+      bgm.timerId = null;
+    }
+
+    const isJazz = track === 'yeshanghai';
+    const beatSec = 60 / ((isJazz ? 108 : 152) * (isJazz ? 1.0 : bgm.tempoMult));
+    bgm.melodyIdx = 0;
+    bgm.beatIdx = 0;
+    bgm.nextMelodyTime = c.currentTime + 0.05;
+    bgm.nextBeatTime = c.currentTime + 0.05 + (isJazz ? 0 : beatSec);
+    bgm.timerId = setInterval(bgmTick, 60);
+    bgmTick();
+  }
+
   const SoundFX = {
     unlock() {
       ensureCtx();
     },
 
-    startBgm(track = 'susanna') {
+    startBgm(track = 'susanna', opts = {}) {
       const switching = bgm.track !== track;
       bgm.track = track;
       bgm.playing = true;
+      onBgmEnded = typeof opts.onEnded === 'function' ? opts.onEnded : null;
 
       if (muted) {
         stopAllCustomAudio();
         return;
       }
 
-      // If user dropped a real MP3 for this track, play it!
+      // If a real MP3 is configured/ready for this track, play it!
       const custom = customAudio[track];
-      if (custom && custom.ready && custom.el) {
+      const useCustom = custom && custom.el && !custom.failed && (custom.ready || custom.preferFile);
+      if (useCustom) {
         if (bgm.timerId) {
           clearInterval(bgm.timerId);
           bgm.timerId = null;
         }
-        if (switching || custom.el.paused) {
+        if (switching || custom.el.paused || opts.restart) {
           stopAllCustomAudio();
           custom.el.currentTime = 0;
-          custom.el.play().catch(() => {});
+          const playPromise = custom.el.play();
+          if (playPromise && typeof playPromise.catch === 'function') {
+            playPromise.catch(() => {
+              if (bgm.playing && bgm.track === track && !muted) {
+                startSynthBgm(track, true);
+              }
+            });
+          }
         }
         return;
       }
 
-      stopAllCustomAudio();
-      const c = ensureCtx();
-      if (!c) return;
-      if (bgm.timerId && !switching) return;
-      if (bgm.timerId) {
-        clearInterval(bgm.timerId);
-        bgm.timerId = null;
-      }
-
-      const isJazz = track === 'yeshanghai';
-      const beatSec = 60 / ((isJazz ? 108 : 152) * (isJazz ? 1.0 : bgm.tempoMult));
-      bgm.melodyIdx = 0;
-      bgm.beatIdx = 0;
-      bgm.nextMelodyTime = c.currentTime + 0.05;
-      bgm.nextBeatTime = c.currentTime + 0.05 + (isJazz ? 0 : beatSec);
-      bgm.timerId = setInterval(bgmTick, 60);
-      bgmTick();
+      startSynthBgm(track, switching);
     },
 
     stopBgm() {
       bgm.playing = false;
+      onBgmEnded = null;
       stopAllCustomAudio();
       if (bgm.timerId) {
         clearInterval(bgm.timerId);
         bgm.timerId = null;
       }
+    },
+
+    isCustomTrackActive(track) {
+      if (muted || !bgm.playing || bgm.track !== track || bgm.timerId) return false;
+      const custom = customAudio[track];
+      return !!(custom && custom.el && !custom.failed && !custom.el.ended && (custom.ready || custom.preferFile));
+    },
+
+    getCustomTrackDuration(track) {
+      const custom = customAudio[track];
+      if (!custom || !custom.el) return null;
+      const dur = custom.el.duration;
+      return Number.isFinite(dur) && dur > 0 ? dur : null;
     },
 
     setBgmTempo(mult) {
@@ -289,7 +333,7 @@
           bgm.timerId = null;
         }
       } else if (bgm.playing) {
-        this.startBgm(bgm.track);
+        this.startBgm(bgm.track, { onEnded: onBgmEnded });
       }
     },
 

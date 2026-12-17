@@ -28,9 +28,10 @@
 - `assets/sprites/README.txt`：23 个地标/角色/子弹/结局/可选漫画分镜 PNG 补图清单 + 2 首可选 MP3 音频说明
 - `src/copy.js`：实时加载并解析 `data/copy.txt`（支持多条 `dm_*` 弹幕池前缀读取与 `file://` 回退）
 - `src/sprites.js`：自动探测 `assets/sprites/<id>.png`，无图时绘制带中文标签的彩色占位方块（冰雪王超人、外星东方明珠、广州塔、福禄寿、央视大裤衩、陆家嘴三件套及打蛋器/开瓶器、广西神炮、大秋裤/大铜钱、公主抱、郑州与上海双结局背景、雪球与寿桃）
-- `src/audio.js`：Web Audio 合成双 BGM（第 1 格漫画《夜上海》复古爵士 → 第 2 格冰雪王超人出场秒切《Oh! Susanna》）+ 全套街机音效，并兼容 `assets/audio/` MP3 自动替换
-- `src/game.js`：完整四幕 9:16 竖屏空战主引擎（四格河南话美漫 → 外滩起飞动画 → 升空追击与两道双选门 → 太空东方明珠三阶段 Boss 战 → 上海普通结局 / 无伤+福禄寿触发郑州隐藏结局），含 11 泳道 B 站风格右向左滚屏弹幕与手机 Tilt 倾斜操控（零点校准 + iOS 授权）
-- `dev-server.js`、`README.md`、`.gitignore`：零依赖本地 Node 预览服务与使用说明
+- `assets/audio/ye_shanghai.mp3`：开场第 1 格漫画真实《夜上海》8.36s 音乐（128 kbps MP3，约 132 KiB，音量已做 +12 dB 归一化无削波）；播完自动跳第 2 格并切《Oh! Susanna》，期间随时点击/按键可提前跳过
+- `src/audio.js`：第 1 格优先直播 `assets/audio/ye_shanghai.mp3`（单次播放 + `ended` 回调触发切格，兼容移动端手势直播与静音/失败回退）+ Web Audio 合成《Oh! Susanna》与全套街机音效
+- `src/game.js`：完整四幕 9:16 竖屏空战主引擎（第 1 格按《夜上海》播完或点击切第 2 格，第 2 格再触发河南话开场弹幕 → 外滩起飞动画 → 升空追击与两道双选门 → 太空东方明珠三阶段 Boss 战 → 上海普通结局 / 无伤+福禄寿触发郑州隐藏结局），含 11 泳道 B 站风格右向左滚屏弹幕与手机 Tilt 倾斜操控（零点校准 + iOS 授权）
+- `dev-server.js`、`README.md`、`.gitignore`：零依赖本地 Node 预览服务（含 `.mp3`/`.m4a` MIME 与 `Content-Length`）与使用说明
 
 ### 测试结果
 - `node --check` 语法检查：全部 4 个 JS 文件均通过（exit 0）。
