@@ -1,0 +1,2311 @@
+(function (global) {
+  const W = 450;
+  const H = 800;
+
+  const canvas = document.getElementById('game');
+  const ctx = canvas.getContext('2d');
+
+  // UI elements
+  const overlayTitle = document.getElementById('overlay-title');
+  const overlayEnd = document.getElementById('overlay-end');
+  const btnStart = document.getElementById('btn-start');
+  const btnRetry = document.getElementById('btn-retry');
+  const btnSkip = document.getElementById('btn-skip');
+  const btnMute = document.getElementById('btn-mute');
+  const btnTilt = document.getElementById('btn-tilt');
+  const btnDebugToggle = document.getElementById('btn-debug-toggle');
+  const debugBar = document.getElementById('debug-bar');
+  const actionPads = document.getElementById('action-pads');
+  const btnSwing = document.getElementById('btn-swing');
+  const btnUlt = document.getElementById('btn-ult');
+  const ultPctEl = document.getElementById('ult-pct');
+
+  // High-DPI setup
+  function setupCanvas() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  setupCanvas();
+  window.addEventListener('resize', setupCanvas);
+
+  // Starfield for space transition
+  const stars = Array.from({ length: 70 }, () => ({
+    x: Math.random() * W,
+    y: Math.random() * H,
+    r: 0.8 + Math.random() * 2,
+    speed: 35 + Math.random() * 90
+  }));
+
+  // Cloud layer for ascent transition
+  const clouds = Array.from({ length: 10 }, () => ({
+    x: Math.random() * W,
+    y: Math.random() * H,
+    w: 90 + Math.random() * 90,
+    h: 34 + Math.random() * 24,
+    speed: 65 + Math.random() * 55
+  }));
+
+  // Input state
+  const keys = {};
+  const pointer = { active: false, lastX: 0, lastY: 0 };
+  const tilt = {
+    enabled: false,
+    listenerBound: false,
+    calibrated: false,
+    hasData: false,
+    baseGamma: 0,
+    baseBeta: 45,
+    gx: 0,
+    gy: 0
+  };
+
+  function onDeviceOrientation(e) {
+    if (!tilt.enabled || e.gamma == null || e.beta == null) return;
+    if (!tilt.calibrated) {
+      tilt.baseGamma = e.gamma;
+      tilt.baseBeta = e.beta;
+      tilt.calibrated = true;
+    }
+    const deadzone = 3;
+    const rawX = e.gamma - tilt.baseGamma;
+    const rawY = e.beta - tilt.baseBeta;
+
+    const normX = Math.abs(rawX) < deadzone ? 0 : Math.max(-1, Math.min(1, (rawX - Math.sign(rawX) * deadzone) / 22));
+    const normY = Math.abs(rawY) < deadzone ? 0 : Math.max(-1, Math.min(1, (rawY - Math.sign(rawY) * deadzone) / 18));
+
+    // Smooth low-pass filter to eliminate hand jitter
+    tilt.gx += (normX - tilt.gx) * 0.28;
+    tilt.gy += (normY - tilt.gy) * 0.28;
+    tilt.hasData = true;
+  }
+
+  async function toggleTiltControl() {
+    if (tilt.enabled) {
+      tilt.enabled = false;
+      tilt.gx = 0;
+      tilt.gy = 0;
+      btnTilt.classList.remove('active');
+      pushDanmaku('已关闭手机倾斜操控', '#cfe0ff', 15);
+      return;
+    }
+
+    if (typeof window.DeviceOrientationEvent === 'undefined') {
+      pushDanmaku('当前设备不支持重力倾斜感应', '#ff8fab', 15);
+      return;
+    }
+
+    try {
+      if (typeof window.DeviceOrientationEvent.requestPermission === 'function') {
+        const res = await window.DeviceOrientationEvent.requestPermission();
+        if (res !== 'granted') {
+          pushDanmaku('未获授权（iOS 需在 HTTPS 下允许动作与方向）', '#ff8fab', 15);
+          return;
+        }
+      }
+      if (!tilt.listenerBound) {
+        window.addEventListener('deviceorientation', onDeviceOrientation);
+        tilt.listenerBound = true;
+      }
+      tilt.enabled = true;
+      tilt.calibrated = false;
+      tilt.hasData = false;
+      tilt.gx = 0;
+      tilt.gy = 0;
+      btnTilt.classList.add('active');
+      pushDanmaku('倾斜操控已开启！已按当前握姿校准零点', '#38e8ff', 15);
+    } catch (_err) {
+      pushDanmaku('倾斜授权失败（需 HTTPS 页面）', '#ff8fab', 15);
+    }
+  }
+
+  // Game state
+  const state = {
+    mode: 'TITLE', // TITLE | INTRO | INTRO_LAUNCH | ASCENT | BOSS | ENDING_WIN | ENDING_LOSE
+    time: 0,
+    phaseTime: 0,
+    ascentTime: 0,
+    ascentDuration: 30,
+    score: 0,
+    scoreMult: 1,
+    pickedTrio: null, // 'lujiazui' | 'fulushou' | null
+    damageTaken: 0, // 0 = 无伤
+    endingOverride: null, // debug preview override: 'zhengzhou' | 'shanghai' | null
+    homeruns: 0,
+    enemiesDefeated: 0,
+    hitstop: 0,
+    shake: 0,
+    banner: null, // { title, sub, timer, maxTimer }
+    danmaku: [], // active right-to-left scrolling comments
+    danmakuQueue: [], // staggered pending comments { text, color, size, delay }
+    particles: [],
+    confetti: [],
+    player: null,
+    playerBullets: [],
+    enemyBullets: [],
+    enemies: [],
+    pickups: [],
+    gates: [],
+    boss: null,
+    cannon: null, // { state: 'charge'|'fire', timer }
+    scriptFlags: {},
+    spawnTimer: 0,
+    endCardShown: false
+  };
+
+  function resetGame() {
+    state.time = 0;
+    state.phaseTime = 0;
+    state.ascentTime = 0;
+    state.score = 0;
+    state.scoreMult = 1;
+    state.pickedTrio = null;
+    state.damageTaken = 0;
+    state.endingOverride = null;
+    state.homeruns = 0;
+    state.enemiesDefeated = 0;
+    state.hitstop = 0;
+    state.shake = 0;
+    state.banner = null;
+    state.danmaku = [];
+    state.danmakuQueue = [];
+    state.particles = [];
+    state.confetti = [];
+    state.playerBullets = [];
+    state.enemyBullets = [];
+    state.enemies = [];
+    state.pickups = [];
+    state.gates = [];
+    state.boss = null;
+    state.cannon = null;
+    state.scriptFlags = {};
+    state.spawnTimer = 0.6;
+    state.endCardShown = false;
+
+    state.player = {
+      x: W / 2,
+      y: H - 140,
+      w: 48,
+      h: 64,
+      speed: 310,
+      hp: 5,
+      maxHp: 5,
+      shield: 0,
+      invuln: 0,
+      fireLevel: 1,
+      fireCd: 0,
+      cantonTimer: 0,
+      swingAnim: 0,
+      swingAutoCd: 0,
+      fulushouTimer: 0,
+      lujiazuiTimer: 0,
+      whiskTimer: 0,
+      cctvTimer: 0,
+      ultCharge: 0 // 0..100
+    };
+  }
+
+  function applyCopyToDOM() {
+    const C = global.CopyStore;
+    document.title = C.get('ui_title');
+    document.getElementById('text-title').textContent = C.get('ui_title');
+    document.getElementById('text-subtitle').textContent = C.get('ui_subtitle');
+    btnStart.textContent = C.get('ui_start_btn');
+    document.getElementById('text-tip-mobile').textContent = C.get('ui_tip_mobile');
+    document.getElementById('text-tip-pc').textContent = C.get('ui_tip_pc');
+    document.getElementById('label-swing').textContent = C.get('ui_btn_swing');
+    document.getElementById('label-ult').textContent = C.get('ui_btn_ult');
+    btnSkip.textContent = C.get('ui_skip');
+    document.getElementById('copy-source-note').textContent =
+      C.source === 'data/copy.txt'
+        ? '文案源：data/copy.txt（修改保存后刷新即生效）'
+        : '文案源：内置默认（通过本地 HTTP 打开可实时读取 data/copy.txt）';
+  }
+
+  function showBanner(title, sub, duration = 2.6) {
+    state.banner = { title, sub, timer: duration, maxTimer: duration };
+  }
+
+  // --- Bilibili-style Right-to-Left Scrolling Danmaku Engine ---
+  const DANMAKU_LANES = [108, 136, 164, 192, 220, 248, 276, 304, 332, 360, 388];
+  const DANMAKU_PALETTE = ['#ffffff', '#ffffff', '#ffd166', '#38e8ff', '#ff8fab', '#b7ff9e'];
+
+  function pickDanmakuLane() {
+    let bestLane = 0;
+    let bestRightEdge = Infinity;
+    const laneCount = DANMAKU_LANES.length;
+    const startOffset = Math.floor(Math.random() * laneCount);
+    for (let step = 0; step < laneCount; step++) {
+      const idx = (startOffset + step) % laneCount;
+      let maxRight = -999;
+      for (const d of state.danmaku) {
+        if (d.lane === idx) {
+          const r = d.x + d.width;
+          if (r > maxRight) maxRight = r;
+        }
+      }
+      if (maxRight < W - 24) return idx;
+      if (maxRight < bestRightEdge) {
+        bestRightEdge = maxRight;
+        bestLane = idx;
+      }
+    }
+    return bestLane;
+  }
+
+  function pushDanmaku(text, color = null, size = null) {
+    if (!text) return;
+    const fontSize = size || (14 + Math.floor(Math.random() * 5));
+    const chosenColor = color || DANMAKU_PALETTE[Math.floor(Math.random() * DANMAKU_PALETTE.length)];
+    ctx.save();
+    ctx.font = `700 ${fontSize}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    const width = ctx.measureText(text).width;
+    ctx.restore();
+
+    const lane = pickDanmakuLane();
+    const speed = 122 + Math.random() * 72 + Math.min(40, width * 0.14);
+    state.danmaku.push({
+      text,
+      color: chosenColor,
+      size: fontSize,
+      lane,
+      y: DANMAKU_LANES[lane] + (Math.random() * 4 - 2),
+      x: W + 16 + Math.random() * 28,
+      width,
+      speed
+    });
+  }
+
+  function shuffleArray(arr) {
+    const copy = arr.slice();
+    for (let i = copy.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [copy[i], copy[j]] = [copy[j], copy[i]];
+    }
+    return copy;
+  }
+
+  function spawnDanmakuWave(prefix, opts = {}) {
+    const C = global.CopyStore;
+    const mainList = shuffleArray(C.getList(prefix));
+    const count = Math.min(opts.count || mainList.length, mainList.length);
+    const lines = mainList.slice(0, count);
+
+    const hypeCount = opts.hype || 0;
+    if (hypeCount > 0) {
+      const hypes = shuffleArray(C.getList('dm_hype_')).slice(0, hypeCount);
+      lines.push(...hypes);
+    }
+
+    const finalLines = shuffleArray(lines);
+    const interval = opts.interval || 0.22;
+    const baseDelay = opts.baseDelay || 0;
+    const accentColor = opts.accentColor || null;
+
+    finalLines.forEach((text, i) => {
+      const useAccent = accentColor && i === 0;
+      state.danmakuQueue.push({
+        text,
+        color: useAccent ? accentColor : null,
+        size: useAccent ? 18 : null,
+        delay: baseDelay + i * interval + Math.random() * 0.12
+      });
+    });
+  }
+
+  function spawnParticles(x, y, color, count = 12, speed = 150) {
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const sp = speed * (0.3 + Math.random() * 0.9);
+      state.particles.push({
+        x,
+        y,
+        vx: Math.cos(a) * sp,
+        vy: Math.sin(a) * sp,
+        r: 2 + Math.random() * 4,
+        color,
+        life: 0.35 + Math.random() * 0.35,
+        maxLife: 0.7
+      });
+    }
+  }
+
+  function spawnPickup(type, x = 80 + Math.random() * (W - 160), y = -40) {
+    state.pickups.push({
+      type, // 'canton' | 'fulushou' | 'cctv' | 'guangxi'
+      x,
+      y,
+      w: type === 'canton' ? 36 : 64,
+      h: type === 'canton' ? 86 : 64,
+      vy: 118
+    });
+    const C = global.CopyStore;
+    if (type === 'canton') {
+      showBanner(C.get('banner_canton_title'), C.get('banner_canton_sub'), 2.4);
+    } else if (type === 'fulushou') {
+      showBanner(C.get('banner_fulushou_title'), C.get('banner_fulushou_sub'), 2.4);
+    } else if (type === 'cctv') {
+      showBanner(C.get('banner_cctv_title'), C.get('banner_cctv_sub'), 2.4);
+    } else if (type === 'guangxi') {
+      showBanner(C.get('banner_guangxi_title'), C.get('banner_guangxi_sub'), 2.5);
+    }
+  }
+
+  function spawnDualGates() {
+    const C = global.CopyStore;
+    showBanner(C.get('banner_gates_title'), C.get('banner_gates_sub'), 2.6);
+    state.gates = [
+      { side: 'left', type: 'qiuku', x: W * 0.27, y: -90, w: 165, h: 96, vy: 135, used: false },
+      { side: 'right', type: 'coin', x: W * 0.73, y: -90, w: 165, h: 96, vy: 135, used: false }
+    ];
+  }
+
+  function spawnTrioGates() {
+    const C = global.CopyStore;
+    showBanner(C.get('banner_gates2_title'), C.get('banner_gates2_sub'), 2.8);
+    state.gates = [
+      { side: 'left', type: 'lujiazui', x: W * 0.27, y: -96, w: 174, h: 102, vy: 122, used: false },
+      { side: 'right', type: 'fulushou_gate', x: W * 0.73, y: -96, w: 174, h: 102, vy: 122, used: false }
+    ];
+  }
+
+  function activateFulushouTrio() {
+    const p = state.player;
+    const C = global.CopyStore;
+    p.fulushouTimer = 11.0;
+    p.hp = Math.min(p.maxHp, p.hp + 1);
+    p.shield = Math.min(2, p.shield + 1);
+    let converted = 0;
+    for (let j = state.enemyBullets.length - 1; j >= 0; j--) {
+      if (!state.enemyBullets[j].reflectable) {
+        const eb = state.enemyBullets[j];
+        spawnParticles(eb.x, eb.y, '#ffd166', 4, 90);
+        state.enemyBullets.splice(j, 1);
+        converted++;
+      }
+    }
+    state.score += Math.round(converted * 50 * state.scoreMult);
+    global.SoundFX.fulushou();
+    showBanner(C.get('banner_fulushou_title'), C.get('banner_fulushou_sub'), 2.6);
+    spawnDanmakuWave('dm_fulushou_', { count: 7, hype: 2, interval: 0.2, accentColor: '#ffd166' });
+  }
+
+  function activateLujiazuiTrio() {
+    const p = state.player;
+    const C = global.CopyStore;
+    // 1. Jin Mao (Syringe): heal +2 HP + 9s overclocked rapid fire
+    p.lujiazuiTimer = 9.0;
+    p.hp = Math.min(p.maxHp, p.hp + 2);
+    p.shield = Math.min(2, p.shield + 1);
+    // 2. Shanghai Tower (Egg Whisk): 5s spinning vortex ahead of player
+    p.whiskTimer = 5.0;
+    // 3. SWFC (Bottle Opener): giant piercing armor-break projectile!
+    const targetX = state.boss ? state.boss.x : p.x;
+    const targetY = state.boss ? state.boss.y : 100;
+    const ang = Math.atan2(targetY - p.y, targetX - p.x);
+    state.playerBullets.push({
+      x: p.x,
+      y: p.y - 36,
+      vx: Math.cos(ang) * 460,
+      vy: Math.sin(ang) * 460,
+      r: 34,
+      damage: 58,
+      kind: 'opener'
+    });
+    state.shake = 7;
+    global.SoundFX.lujiazui();
+    showBanner(C.get('banner_lujiazui_title'), C.get('banner_lujiazui_sub'), 2.8);
+    spawnDanmakuWave('dm_lujiazui_', { count: 7, hype: 2, interval: 0.19, accentColor: '#72efdd' });
+  }
+
+  function enterBossPhase() {
+    state.mode = 'BOSS';
+    state.phaseTime = 0;
+    state.enemies = [];
+    state.gates = [];
+    state.boss = {
+      x: W / 2,
+      y: -160,
+      targetY: 170,
+      w: 164,
+      h: 270,
+      hp: 420,
+      maxHp: 420,
+      phase: 1,
+      moveDir: 1,
+      shootCd: 1.4,
+      orbCd: 2.2,
+      laserState: 'idle', // idle | warn | fire
+      laserTimer: 3.4,
+      laserX: W / 2,
+      cantonDropCd: 2.0,
+      flsDroppedP3: false,
+      flash: 0
+    };
+    const C = global.CopyStore;
+    global.SoundFX.setBgmTempo(1.12);
+    showBanner(C.get('boss_appear'), C.get('boss_p1_say'), 3.2);
+    spawnDanmakuWave('dm_boss_', { count: 6, hype: 2, interval: 0.22, accentColor: '#ff8fab' });
+  }
+
+  function triggerSwing() {
+    const p = state.player;
+    if (!p || p.cantonTimer <= 0) return;
+    p.swingAnim = 0.28;
+    p.swingAutoCd = 0.72;
+    global.SoundFX.swing();
+
+    // Deflect zone in front of snowman
+    const hitR = 112;
+    let reflectedAny = false;
+
+    for (let i = state.enemyBullets.length - 1; i >= 0; i--) {
+      const b = state.enemyBullets[i];
+      const dx = b.x - p.x;
+      const dy = b.y - (p.y - 34);
+      if (Math.hypot(dx, dy) <= hitR) {
+        if (b.reflectable) {
+          // HOMERUN! Send orb flying straight into Boss!
+          state.enemyBullets.splice(i, 1);
+          const targetX = state.boss ? state.boss.x : W / 2;
+          const targetY = state.boss ? state.boss.y : 120;
+          const angle = Math.atan2(targetY - b.y, targetX - b.x);
+          state.playerBullets.push({
+            x: b.x,
+            y: b.y,
+            vx: Math.cos(angle) * 680,
+            vy: Math.sin(angle) * 680,
+            r: 18,
+            damage: 34,
+            kind: 'homerun'
+          });
+          reflectedAny = true;
+          state.homeruns++;
+          state.score += Math.round(500 * state.scoreMult);
+          p.ultCharge = Math.min(100, p.ultCharge + 18);
+          spawnParticles(b.x, b.y, '#38e8ff', 18, 220);
+        } else {
+          // Clear normal enemy bullets
+          state.enemyBullets.splice(i, 1);
+          spawnParticles(b.x, b.y, '#90e0ef', 5, 100);
+        }
+      }
+    }
+
+    // Also bash close enemies
+    for (const e of state.enemies) {
+      if (Math.hypot(e.x - p.x, e.y - (p.y - 30)) <= hitR) {
+        e.hp -= 12;
+        e.flash = 0.12;
+        spawnParticles(e.x, e.y, '#38e8ff', 10, 160);
+      }
+    }
+
+    if (reflectedAny) {
+      state.hitstop = 0.08;
+      state.shake = 10;
+      global.SoundFX.homerun();
+      spawnDanmakuWave('dm_homerun_', { count: 4, hype: 1, interval: 0.16, accentColor: '#38e8ff' });
+    }
+  }
+
+  function triggerUlt() {
+    const p = state.player;
+    if (!p || p.ultCharge < 100 || state.cannon) return;
+    if (state.mode !== 'ASCENT' && state.mode !== 'BOSS') return;
+    p.ultCharge = 0;
+    state.cannon = { state: 'charge', timer: 1.0, toastFired: false };
+    const C = global.CopyStore;
+    showBanner(C.get('banner_guangxi_title'), C.get('banner_guangxi_sub'), 2.6);
+    spawnDanmakuWave('dm_cannon_', { count: 9, hype: 3, interval: 0.17, accentColor: '#ffd166' });
+    global.SoundFX.cannonCharge();
+  }
+
+  function startVictory() {
+    state.mode = 'ENDING_WIN';
+    state.phaseTime = 0;
+    state.enemyBullets = [];
+    state.playerBullets = [];
+    state.enemies = [];
+    state.pickups = [];
+    state.cannon = null;
+    state.endCardShown = false;
+    actionPads.classList.add('hidden');
+    btnSkip.classList.add('hidden');
+    state.shake = 12;
+    global.SoundFX.setBgmTempo(1.0);
+    global.SoundFX.victory();
+
+    // Confetti burst
+    state.confetti = Array.from({ length: 65 }, () => ({
+      x: Math.random() * W,
+      y: -20 - Math.random() * 240,
+      vx: -40 + Math.random() * 80,
+      vy: 70 + Math.random() * 130,
+      color: ['#ffd166', '#ff3b5c', '#38e8ff', '#52b788', '#ffffff'][Math.floor(Math.random() * 5)],
+      size: 4 + Math.random() * 5,
+      rot: Math.random() * Math.PI * 2
+    }));
+  }
+
+  function startLose() {
+    state.mode = 'ENDING_LOSE';
+    state.phaseTime = 0;
+    global.SoundFX.stopBgm();
+    actionPads.classList.add('hidden');
+    btnSkip.classList.add('hidden');
+    const C = global.CopyStore;
+    overlayEnd.classList.remove('end-transparent');
+    document.getElementById('end-badge').textContent = '营救中断';
+    document.getElementById('end-title').textContent = C.get('end_lose_title');
+    document.getElementById('end-sub').textContent = C.get('end_lose_sub');
+    document.getElementById('end-thanks').textContent = '';
+    document.getElementById('btn-retry').textContent = C.get('end_lose_retry');
+    renderStats();
+    overlayEnd.classList.remove('hidden');
+  }
+
+  function renderStats() {
+    document.getElementById('end-stats').innerHTML = `
+      <div class="stat-box"><div class="stat-val">${state.score}</div><div class="stat-key">营救得分</div></div>
+      <div class="stat-box"><div class="stat-val">${state.homeruns}</div><div class="stat-key">广州塔本垒打</div></div>
+      <div class="stat-box"><div class="stat-val">${state.enemiesDefeated}</div><div class="stat-key">击退外星怪</div></div>
+    `;
+  }
+
+  function isHiddenZhengzhouEnding() {
+    if (state.endingOverride) return state.endingOverride === 'zhengzhou';
+    return state.pickedTrio === 'fulushou' && state.damageTaken === 0;
+  }
+
+  function showVictoryOverlay() {
+    if (state.endCardShown) return;
+    state.endCardShown = true;
+    const C = global.CopyStore;
+    const isHiddenZZ = isHiddenZhengzhouEnding();
+    overlayEnd.classList.add('end-transparent');
+    document.getElementById('end-badge').textContent = C.get(isHiddenZZ ? 'end_win_badge_zz' : 'end_win_badge_sh');
+    document.getElementById('end-title').textContent = C.get(isHiddenZZ ? 'end_win_title_zz' : 'end_win_title_sh');
+    document.getElementById('end-sub').textContent = C.get(isHiddenZZ ? 'end_win_2_zz' : 'end_win_2_sh');
+    document.getElementById('end-thanks').textContent = isHiddenZZ
+      ? C.get('end_win_thanks')
+      : `${C.get('end_win_thanks')}\n${C.get('end_win_hint_hidden')}`;
+    document.getElementById('btn-retry').textContent = C.get('end_win_retry');
+    renderStats();
+    overlayEnd.classList.remove('hidden');
+  }
+
+  function damagePlayer() {
+    const p = state.player;
+    if (!p || p.invuln > 0) return;
+    if (p.shield > 0) {
+      p.shield--;
+      p.invuln = 1.0;
+      state.shake = 6;
+      spawnParticles(p.x, p.y, '#ffd166', 14, 150);
+      pushDanmaku('护盾稳稳挡住了一击！', '#ffd166', 16);
+      global.SoundFX.hit();
+      return;
+    }
+    p.hp--;
+    state.damageTaken++;
+    p.invuln = 1.25;
+    state.shake = 9;
+    spawnParticles(p.x, p.y, '#ffffff', 16, 180);
+    spawnDanmakuWave('dm_hit_', { count: 3, interval: 0.18, accentColor: '#ff8fab' });
+    global.SoundFX.hit();
+    if (p.hp <= 0) {
+      startLose();
+    }
+  }
+
+  function startPlay() {
+    global.SoundFX.unlock();
+    global.SoundFX.setBgmTempo(1.0);
+    global.SoundFX.startBgm('yeshanghai');
+    resetGame();
+    overlayTitle.classList.add('hidden');
+    overlayEnd.classList.add('hidden');
+    state.mode = 'INTRO';
+    state.comicPanel = 1; // 1..4 visible panels
+    state.comicPanelAge = 0;
+    btnSkip.classList.remove('hidden');
+    actionPads.classList.add('hidden');
+    global.SoundFX.comicPop();
+    spawnDanmakuWave('dm_intro_', { count: 7, hype: 1, interval: 0.72, baseDelay: 1.6, accentColor: '#ffd166' });
+  }
+
+  function advanceComicPanel() {
+    if (state.mode !== 'INTRO') return;
+    if (state.comicPanel < 4) {
+      state.comicPanel++;
+      state.comicPanelAge = 0;
+      if (state.comicPanel === 2) {
+        global.SoundFX.setBgmTempo(1.0);
+        global.SoundFX.startBgm('susanna');
+        global.SoundFX.comicPop();
+      } else if (state.comicPanel === 3) {
+        global.SoundFX.cameraShutter();
+      } else if (state.comicPanel === 4) {
+        state.shake = 10;
+        global.SoundFX.alienAbduct();
+      }
+    } else {
+      startLaunchCutscene();
+    }
+  }
+
+  function startLaunchCutscene() {
+    if (state.mode !== 'INTRO') return;
+    state.mode = 'INTRO_LAUNCH';
+    state.phaseTime = 0;
+    state.scriptFlags.launchDmFired = false;
+    global.SoundFX.setBgmTempo(1.0);
+    global.SoundFX.startBgm('susanna');
+    global.SoundFX.capeWhoosh();
+  }
+
+  function finishIntro() {
+    if (state.mode !== 'INTRO' && state.mode !== 'INTRO_LAUNCH') return;
+    state.mode = 'ASCENT';
+    state.phaseTime = 0;
+    global.SoundFX.setBgmTempo(1.0);
+    global.SoundFX.startBgm('susanna');
+    btnSkip.classList.add('hidden');
+    actionPads.classList.remove('hidden');
+  }
+
+  // --- Update Loop ---
+  function update(dt) {
+    state.time += dt;
+    if (state.hitstop > 0) {
+      state.hitstop -= dt;
+      return;
+    }
+    if (state.shake > 0) {
+      state.shake = Math.max(0, state.shake - dt * 28);
+    }
+
+    // Background scroll elements
+    for (const s of stars) {
+      s.y += s.speed * dt;
+      if (s.y > H) {
+        s.y = -4;
+        s.x = Math.random() * W;
+      }
+    }
+    for (const c of clouds) {
+      c.y += c.speed * dt;
+      if (c.y > H + 40) {
+        c.y = -50;
+        c.x = Math.random() * W;
+      }
+    }
+
+    // Banner, danmaku queue, active danmaku & particles
+    if (state.banner) {
+      state.banner.timer -= dt;
+      if (state.banner.timer <= 0) state.banner = null;
+    }
+    for (let i = state.danmakuQueue.length - 1; i >= 0; i--) {
+      const q = state.danmakuQueue[i];
+      q.delay -= dt;
+      if (q.delay <= 0) {
+        pushDanmaku(q.text, q.color, q.size);
+        state.danmakuQueue.splice(i, 1);
+      }
+    }
+    for (let i = state.danmaku.length - 1; i >= 0; i--) {
+      const d = state.danmaku[i];
+      d.x -= d.speed * dt;
+      if (d.x + d.width < -24) state.danmaku.splice(i, 1);
+    }
+    for (let i = state.particles.length - 1; i >= 0; i--) {
+      const pt = state.particles[i];
+      pt.x += pt.vx * dt;
+      pt.y += pt.vy * dt;
+      pt.life -= dt;
+      if (pt.life <= 0) state.particles.splice(i, 1);
+    }
+
+    if (state.mode === 'INTRO') {
+      state.phaseTime += dt;
+      state.comicPanelAge = (state.comicPanelAge || 0) + dt;
+      const panelDuration = state.comicPanel === 1 ? 3.0 : state.comicPanel === 4 ? 2.6 : 2.4;
+      if (state.comicPanelAge >= panelDuration) {
+        advanceComicPanel();
+      }
+      return;
+    }
+
+    if (state.mode === 'INTRO_LAUNCH') {
+      state.phaseTime += dt;
+      if (state.phaseTime >= 2.0 && !state.scriptFlags.launchDmFired) {
+        state.scriptFlags.launchDmFired = true;
+        spawnDanmakuWave('dm_launch_', { count: 7, interval: 0.18, accentColor: '#ffd166' });
+      }
+      if (state.phaseTime >= 3.6) finishIntro();
+      return;
+    }
+
+    if (state.mode === 'ENDING_WIN') {
+      state.phaseTime += dt;
+      if (state.phaseTime >= 1.35 && !state.scriptFlags.winDmFired) {
+        state.scriptFlags.winDmFired = true;
+        const winPrefix = isHiddenZhengzhouEnding() ? 'dm_win_zz_' : 'dm_win_sh_';
+        spawnDanmakuWave(winPrefix, { count: 11, hype: 3, interval: 0.24, accentColor: '#ffd166' });
+      }
+      for (const cf of state.confetti) {
+        cf.x += cf.vx * dt;
+        cf.y += cf.vy * dt;
+        cf.rot += dt * 4;
+        if (cf.y > H + 10) cf.y = -10;
+      }
+      if (state.phaseTime >= 3.5) {
+        showVictoryOverlay();
+      }
+      return;
+    }
+
+    if (state.mode !== 'ASCENT' && state.mode !== 'BOSS') return;
+
+    state.phaseTime += dt;
+    updatePlayer(dt);
+    updateCannon(dt);
+
+    if (state.mode === 'ASCENT') {
+      updateAscent(dt);
+    } else if (state.mode === 'BOSS') {
+      updateBoss(dt);
+    }
+
+    updateEnemies(dt);
+    updatePickupsAndGates(dt);
+    updateBullets(dt);
+    syncActionUI();
+  }
+
+  function updatePlayer(dt) {
+    const p = state.player;
+    let dx = 0;
+    let dy = 0;
+    if (keys['ArrowLeft'] || keys['KeyA']) dx -= 1;
+    if (keys['ArrowRight'] || keys['KeyD']) dx += 1;
+    if (keys['ArrowUp'] || keys['KeyW']) dy -= 1;
+    if (keys['ArrowDown'] || keys['KeyS']) dy += 1;
+
+    // Mobile tilt movement (when enabled and finger is not actively dragging)
+    if (tilt.enabled && tilt.hasData && !pointer.active) {
+      dx += tilt.gx * 1.15;
+      dy += tilt.gy * 1.05;
+    }
+
+    // Standard Gamepad API support (Kibodo ready)
+    const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+    const gp = pads && pads[0];
+    if (gp) {
+      if (Math.abs(gp.axes[0]) > 0.2) dx += gp.axes[0];
+      if (Math.abs(gp.axes[1]) > 0.2) dy += gp.axes[1];
+      if (gp.buttons[0]?.pressed || gp.buttons[1]?.pressed) {
+        if (p.cantonTimer > 0 && p.swingAnim <= 0) triggerSwing();
+      }
+      if (gp.buttons[2]?.pressed || gp.buttons[3]?.pressed) {
+        triggerUlt();
+      }
+    }
+
+    if (dx !== 0 || dy !== 0) {
+      const len = Math.hypot(dx, dy);
+      const boost = p.cctvTimer > 0 ? 1.48 : 1.0;
+      p.x += (dx / Math.max(1, len)) * p.speed * boost * dt;
+      p.y += (dy / Math.max(1, len)) * p.speed * boost * dt;
+    }
+
+    p.x = Math.max(28, Math.min(W - 28, p.x));
+    p.y = Math.max(90, Math.min(H - 56, p.y));
+
+    if (p.invuln > 0) p.invuln -= dt;
+    if (p.swingAnim > 0) p.swingAnim -= dt;
+
+    // Passive ult drip (faster during CCTV twin-jet boost!)
+    p.ultCharge = Math.min(100, p.ultCharge + dt * (p.cctvTimer > 0 ? 5.2 : 2.2));
+
+    // Fulushou timer
+    if (p.fulushouTimer > 0) {
+      p.fulushouTimer -= dt;
+    }
+
+    // Lujiazui Trio timers (Syringe overclock + Shanghai Tower spinning egg whisk!)
+    if (p.lujiazuiTimer > 0) {
+      p.lujiazuiTimer -= dt;
+    }
+    if (p.whiskTimer > 0) {
+      p.whiskTimer -= dt;
+      const wx = p.x;
+      const wy = p.y - 86;
+      const wr = 74;
+      for (let i = state.enemyBullets.length - 1; i >= 0; i--) {
+        const eb = state.enemyBullets[i];
+        if (!eb.reflectable && Math.hypot(eb.x - wx, eb.y - wy) < wr) {
+          state.enemyBullets.splice(i, 1);
+          spawnParticles(eb.x, eb.y, '#72efdd', 4, 120);
+        }
+      }
+      for (const e of state.enemies) {
+        if (Math.hypot(e.x - wx, e.y - wy) < wr + e.w * 0.35) {
+          e.hp -= 55 * dt;
+          e.flash = 0.08;
+        }
+      }
+    }
+
+    // CCTV Big Pants thruster timer + twin blue exhaust particles
+    if (p.cctvTimer > 0) {
+      p.cctvTimer -= dt;
+      if (Math.random() < 0.75) {
+        state.particles.push(
+          { x: p.x - 16, y: p.y + 38, vx: -15 + Math.random() * 30, vy: 220 + Math.random() * 90, r: 3.5, color: '#38e8ff', life: 0.22, maxLife: 0.22 },
+          { x: p.x + 16, y: p.y + 38, vx: -15 + Math.random() * 30, vy: 220 + Math.random() * 90, r: 3.5, color: '#ffffff', life: 0.22, maxLife: 0.22 }
+        );
+      }
+    }
+
+    // Canton Tower bat timer + auto-swing
+    if (p.cantonTimer > 0) {
+      p.cantonTimer -= dt;
+      p.swingAutoCd -= dt;
+      if (p.swingAutoCd <= 0) {
+        triggerSwing();
+      }
+    }
+
+    // Auto-fire snowballs (or big peaches during Fulushou "寿" buff; rapid overclock during Lujiazui syringe!)
+    p.fireCd -= dt;
+    if (p.fireCd <= 0) {
+      const isPeach = p.fulushouTimer > 0;
+      let baseCd = isPeach ? 0.16 : 0.19;
+      if (p.lujiazuiTimer > 0) baseCd *= 0.62;
+      if (p.cctvTimer > 0) baseCd *= 0.75;
+      p.fireCd = baseCd;
+      const dmg = isPeach ? 10 : 5;
+      const r = isPeach ? 12 : 7;
+      const kind = isPeach ? 'peach' : 'snowball';
+
+      if (p.fireLevel === 1) {
+        state.playerBullets.push({ x: p.x, y: p.y - 30, vx: 0, vy: -560, r, damage: dmg, kind });
+      } else if (p.fireLevel === 2) {
+        state.playerBullets.push(
+          { x: p.x - 14, y: p.y - 26, vx: -18, vy: -560, r, damage: dmg, kind },
+          { x: p.x + 14, y: p.y - 26, vx: 18, vy: -560, r, damage: dmg, kind }
+        );
+      } else {
+        state.playerBullets.push(
+          { x: p.x, y: p.y - 32, vx: 0, vy: -580, r, damage: dmg, kind },
+          { x: p.x - 16, y: p.y - 24, vx: -75, vy: -550, r, damage: dmg, kind },
+          { x: p.x + 16, y: p.y - 24, vx: 75, vy: -550, r, damage: dmg, kind }
+        );
+      }
+
+      if (isPeach) global.SoundFX.peach();
+      else global.SoundFX.snowball();
+    }
+  }
+
+  function updateCannon(dt) {
+    if (!state.cannon) return;
+    const c = state.cannon;
+    c.timer -= dt;
+    if (c.state === 'charge') {
+      if (c.timer <= 0) {
+        c.state = 'fire';
+        c.timer = 2.4;
+        state.shake = 14;
+        global.SoundFX.cannonFire();
+      }
+    } else if (c.state === 'fire') {
+      state.shake = Math.max(state.shake, 4.5);
+      if (!c.toastFired && c.timer < 1.3) {
+        c.toastFired = true;
+        spawnDanmakuWave('dm_hype_', { count: 4, interval: 0.16 });
+      }
+      const beamHalfW = 82;
+      const beamCx = state.player.x;
+
+      // Vaporize all enemy bullets in beam
+      for (let i = state.enemyBullets.length - 1; i >= 0; i--) {
+        const b = state.enemyBullets[i];
+        if (Math.abs(b.x - beamCx) < beamHalfW && b.y < state.player.y) {
+          state.enemyBullets.splice(i, 1);
+          spawnParticles(b.x, b.y, '#ffffff', 3, 90);
+        }
+      }
+      // Melt enemies
+      for (const e of state.enemies) {
+        if (Math.abs(e.x - beamCx) < beamHalfW + e.w * 0.4 && e.y < state.player.y) {
+          e.hp -= 120 * dt;
+          e.flash = 0.08;
+        }
+      }
+      // Massive Boss DPS
+      if (state.boss && Math.abs(state.boss.x - beamCx) < beamHalfW + state.boss.w * 0.45) {
+        state.boss.hp -= 78 * dt;
+        state.boss.flash = 0.08;
+        if (Math.random() < 0.45) {
+          spawnParticles(
+            state.boss.x + (-45 + Math.random() * 90),
+            state.boss.y + 40,
+            '#ffffff',
+            3,
+            180
+          );
+        }
+      }
+
+      if (c.timer <= 0) state.cannon = null;
+    }
+  }
+
+  function updateAscent(dt) {
+    state.ascentTime += dt;
+    const t = state.ascentTime;
+
+    // Scripted showcases so player experiences all props in Act 2
+    if (t >= 6.5 && !state.scriptFlags.canton1) {
+      state.scriptFlags.canton1 = true;
+      spawnPickup('canton', W * 0.5);
+    }
+    if (t >= 13.0 && !state.scriptFlags.gates1) {
+      state.scriptFlags.gates1 = true;
+      spawnDualGates();
+    }
+    if (t >= 17.5 && !state.scriptFlags.cctv1) {
+      state.scriptFlags.cctv1 = true;
+      spawnPickup('cctv', W * 0.5);
+    }
+    if (t >= 22.5 && !state.scriptFlags.gates2) {
+      state.scriptFlags.gates2 = true;
+      spawnTrioGates();
+    }
+
+    // Spawn alien waves
+    state.spawnTimer -= dt;
+    if (state.spawnTimer <= 0 && t < state.ascentDuration - 2.5) {
+      state.spawnTimer = t < 15 ? 1.05 : 0.82;
+      const isDrone = Math.random() < (t > 12 ? 0.4 : 0.2);
+      state.enemies.push({
+        type: isDrone ? 'drone' : 'ufo',
+        x: 42 + Math.random() * (W - 84),
+        y: -36,
+        w: isDrone ? 44 : 48,
+        h: isDrone ? 44 : 32,
+        hp: isDrone ? 24 : 11,
+        vy: isDrone ? 75 : 105,
+        swayAmp: isDrone ? 32 : 58,
+        swayFreq: 1.8 + Math.random(),
+        baseX: 0,
+        age: Math.random() * 6,
+        shootCd: 0.9 + Math.random() * 1.2,
+        flash: 0
+      });
+      state.enemies[state.enemies.length - 1].baseX =
+        state.enemies[state.enemies.length - 1].x;
+    }
+
+    if (t >= state.ascentDuration) {
+      enterBossPhase();
+    }
+  }
+
+  function updateBoss(dt) {
+    const b = state.boss;
+    if (!b) return;
+    if (b.flash > 0) b.flash -= dt;
+
+    // Slide in from top
+    if (b.y < b.targetY) {
+      b.y = Math.min(b.targetY, b.y + 160 * dt);
+      return;
+    }
+
+    // Horizontal patrol
+    const patrolSpeed = b.phase === 3 ? 115 : b.phase === 2 ? 92 : 70;
+    b.x += b.moveDir * patrolSpeed * dt;
+    if (b.x > W - 95) b.moveDir = -1;
+    if (b.x < 95) b.moveDir = 1;
+
+    // Check phase transitions
+    const ratio = b.hp / b.maxHp;
+    const C = global.CopyStore;
+    if (b.phase === 1 && ratio <= 0.65) {
+      b.phase = 2;
+      state.shake = 12;
+      global.SoundFX.bossPhase();
+      spawnParticles(b.x, b.y + 80, '#38e8ff', 28, 220);
+      showBanner(C.get('boss_p2_break'), C.get('boss_p2_hint'), 3.2);
+      spawnPickup('canton', W * 0.5);
+    } else if (b.phase === 2 && ratio <= 0.3) {
+      b.phase = 3;
+      state.shake = 14;
+      global.SoundFX.bossPhase();
+      spawnParticles(b.x, b.y, '#ff3b5c', 32, 240);
+      showBanner(C.get('boss_p3_break'), C.get('boss_p3_ult'), 3.2);
+      if (!b.flsDroppedP3) {
+        b.flsDroppedP3 = true;
+        if (state.pickedTrio === 'fulushou') {
+          activateFulushouTrio();
+        } else {
+          activateLujiazuiTrio();
+        }
+      }
+      state.player.ultCharge = 100;
+    }
+
+    if (b.hp <= 0) {
+      state.score += Math.round(5000 * state.scoreMult);
+      spawnParticles(b.x, b.y, '#ffd166', 45, 260);
+      startVictory();
+      return;
+    }
+
+    // Boss attacks per phase
+    b.shootCd -= dt;
+    if (b.shootCd <= 0) {
+      if (b.phase === 1) {
+        b.shootCd = 1.25;
+        for (let k = -2; k <= 2; k++) {
+          const ang = Math.PI / 2 + k * 0.24;
+          state.enemyBullets.push({
+            x: b.x,
+            y: b.y + 85,
+            vx: Math.cos(ang) * 205,
+            vy: Math.sin(ang) * 205,
+            r: 6,
+            reflectable: false
+          });
+        }
+      } else if (b.phase === 2) {
+        b.shootCd = 1.45;
+        for (let k = -3; k <= 3; k++) {
+          const ang = Math.PI / 2 + k * 0.21;
+          state.enemyBullets.push({
+            x: b.x,
+            y: b.y + 20,
+            vx: Math.cos(ang) * 195,
+            vy: Math.sin(ang) * 195,
+            r: 6,
+            reflectable: false
+          });
+        }
+      } else {
+        b.shootCd = 0.95;
+        for (let k = -3; k <= 3; k++) {
+          const ang = Math.PI / 2 + k * 0.22 + Math.sin(state.time * 3) * 0.12;
+          state.enemyBullets.push({
+            x: b.x,
+            y: b.y - 30,
+            vx: Math.cos(ang) * 225,
+            vy: Math.sin(ang) * 225,
+            r: 6.5,
+            reflectable: false
+          });
+        }
+      }
+    }
+
+    // Phase 1 & 3 telegraphed vertical laser
+    if (b.phase === 1 || b.phase === 3) {
+      b.laserTimer -= dt;
+      if (b.laserState === 'idle' && b.laserTimer <= 0) {
+        b.laserState = 'warn';
+        b.laserTimer = 0.85;
+        b.laserX = state.player.x;
+      } else if (b.laserState === 'warn' && b.laserTimer <= 0) {
+        b.laserState = 'fire';
+        b.laserTimer = 0.55;
+        state.shake = 5;
+      } else if (b.laserState === 'fire') {
+        if (Math.abs(state.player.x - b.laserX) < 26 && state.player.y > b.y) {
+          damagePlayer();
+        }
+        if (b.laserTimer <= 0) {
+          b.laserState = 'idle';
+          b.laserTimer = b.phase === 3 ? 2.6 : 3.8;
+        }
+      }
+    }
+
+    // Phase 2 & 3 reflectable giant purple energy orbs + Canton Tower drops
+    if (b.phase >= 2) {
+      b.orbCd -= dt;
+      if (b.orbCd <= 0) {
+        b.orbCd = b.phase === 2 ? 1.9 : 2.3;
+        const dx = state.player.x - b.x;
+        const dy = state.player.y - b.y;
+        const baseAng = Math.atan2(dy, dx);
+        const count = b.phase === 2 ? 2 : 3;
+        for (let i = 0; i < count; i++) {
+          const spread = (i - (count - 1) / 2) * 0.25;
+          const a = baseAng + spread;
+          state.enemyBullets.push({
+            x: b.x,
+            y: b.y + 10,
+            vx: Math.cos(a) * 165,
+            vy: Math.sin(a) * 165,
+            r: 15,
+            reflectable: true
+          });
+        }
+      }
+
+      b.cantonDropCd -= dt;
+      if (b.cantonDropCd <= 0 && state.player.cantonTimer <= 1.5) {
+        b.cantonDropCd = 9.5;
+        spawnPickup('canton');
+      }
+    }
+  }
+
+  function updateEnemies(dt) {
+    for (let i = state.enemies.length - 1; i >= 0; i--) {
+      const e = state.enemies[i];
+      e.age += dt;
+      e.y += e.vy * dt;
+      e.x = Math.max(28, Math.min(W - 28, e.baseX + Math.sin(e.age * e.swayFreq) * e.swayAmp));
+      if (e.flash > 0) e.flash -= dt;
+
+      e.shootCd -= dt;
+      if (e.shootCd <= 0 && e.y > 20 && e.y < H * 0.65) {
+        e.shootCd = e.type === 'drone' ? 1.55 : 1.9;
+        const ang = Math.atan2(state.player.y - e.y, state.player.x - e.x);
+        state.enemyBullets.push({
+          x: e.x,
+          y: e.y + 16,
+          vx: Math.cos(ang) * 190,
+          vy: Math.sin(ang) * 190,
+          r: e.type === 'drone' ? 12 : 5.5,
+          reflectable: e.type === 'drone'
+        });
+      }
+
+      // Collision with player (CCTV thruster grants ramming armor against minions!)
+      if (Math.hypot(e.x - state.player.x, e.y - state.player.y) < 36) {
+        if (state.player.cctvTimer > 0) {
+          state.score += Math.round(150 * state.scoreMult);
+          state.shake = Math.max(state.shake, 4);
+          spawnParticles(e.x, e.y, '#38e8ff', 14, 200);
+        } else {
+          damagePlayer();
+        }
+        e.hp = 0;
+      }
+
+      if (e.hp <= 0) {
+        state.enemiesDefeated++;
+        state.score += Math.round((e.type === 'drone' ? 250 : 100) * state.scoreMult);
+        state.player.ultCharge = Math.min(100, state.player.ultCharge + (e.type === 'drone' ? 9 : 4));
+        spawnParticles(e.x, e.y, '#38ff8c', 12, 160);
+        global.SoundFX.enemyPop();
+        state.enemies.splice(i, 1);
+      } else if (e.y > H + 50) {
+        state.enemies.splice(i, 1);
+      }
+    }
+  }
+
+  function updatePickupsAndGates(dt) {
+    const p = state.player;
+    const C = global.CopyStore;
+
+    for (let i = state.pickups.length - 1; i >= 0; i--) {
+      const pk = state.pickups[i];
+      pk.y += pk.vy * dt;
+      if (Math.hypot(pk.x - p.x, pk.y - p.y) < 46) {
+        if (pk.type === 'canton') {
+          p.cantonTimer = 9.0;
+          p.swingAutoCd = 0.25;
+          global.SoundFX.gate();
+          spawnDanmakuWave('dm_canton_', { count: 7, hype: 2, interval: 0.19, accentColor: '#38e8ff' });
+        } else if (pk.type === 'fulushou') {
+          activateFulushouTrio();
+        } else if (pk.type === 'cctv') {
+          p.cctvTimer = 8.0;
+          state.shake = 6;
+          global.SoundFX.thruster();
+          spawnDanmakuWave('dm_cctv_', { count: 7, hype: 2, interval: 0.19, accentColor: '#38e8ff' });
+        } else if (pk.type === 'guangxi') {
+          p.ultCharge = 100;
+          global.SoundFX.gate();
+        }
+        spawnParticles(pk.x, pk.y, '#ffd166', 16, 170);
+        state.pickups.splice(i, 1);
+      } else if (pk.y > H + 80) {
+        state.pickups.splice(i, 1);
+      }
+    }
+
+    for (let i = state.gates.length - 1; i >= 0; i--) {
+      const g = state.gates[i];
+      g.y += g.vy * dt;
+      if (
+        !g.used &&
+        Math.abs(p.x - g.x) < g.w * 0.48 &&
+        Math.abs(p.y - g.y) < g.h * 0.45
+      ) {
+        // Lock out sibling gate once chosen
+        for (const other of state.gates) other.used = true;
+        if (g.type === 'qiuku') {
+          p.speed = 385;
+          p.shield = Math.min(2, p.shield + 1);
+          global.SoundFX.gate();
+          spawnDanmakuWave('dm_qiuku_', { count: 5, hype: 1, interval: 0.2, accentColor: '#90e0ef' });
+        } else if (g.type === 'coin') {
+          p.fireLevel = Math.min(3, p.fireLevel + 1);
+          state.scoreMult = 1.5;
+          global.SoundFX.gate();
+          spawnDanmakuWave('dm_coin_', { count: 5, hype: 1, interval: 0.2, accentColor: '#ffd166' });
+        } else if (g.type === 'lujiazui') {
+          state.pickedTrio = 'lujiazui';
+          activateLujiazuiTrio();
+        } else if (g.type === 'fulushou_gate') {
+          state.pickedTrio = 'fulushou';
+          activateFulushouTrio();
+        }
+        spawnParticles(g.x, g.y, '#ffd166', 22, 180);
+      }
+      if (g.y > H + 110) state.gates.splice(i, 1);
+    }
+  }
+
+  function updateBullets(dt) {
+    // Player bullets
+    for (let i = state.playerBullets.length - 1; i >= 0; i--) {
+      const b = state.playerBullets[i];
+      b.x += b.vx * dt;
+      b.y += b.vy * dt;
+      let hit = false;
+
+      for (const e of state.enemies) {
+        if (Math.abs(b.x - e.x) < e.w * 0.55 + b.r && Math.abs(b.y - e.y) < e.h * 0.55 + b.r) {
+          e.hp -= b.damage;
+          e.flash = 0.08;
+          if (b.kind !== 'opener') hit = true;
+          spawnParticles(b.x, b.y, b.kind === 'opener' ? '#72efdd' : b.kind === 'peach' ? '#ff8fab' : '#ffffff', 5, 110);
+          if (hit) break;
+        }
+      }
+
+      if (!hit && state.boss && state.boss.y >= state.boss.targetY - 20) {
+        const bs = state.boss;
+        if (Math.abs(b.x - bs.x) < bs.w * 0.48 + b.r && Math.abs(b.y - bs.y) < bs.h * 0.48 + b.r) {
+          bs.hp -= b.damage;
+          bs.flash = 0.08;
+          hit = true;
+          if (b.kind === 'homerun') {
+            state.shake = 9;
+            spawnParticles(b.x, b.y, '#38e8ff', 20, 220);
+          } else {
+            spawnParticles(b.x, b.y, b.kind === 'peach' ? '#ff8fab' : '#ffffff', 3, 70);
+          }
+        }
+      }
+
+      if (hit || b.y < -30 || b.x < -30 || b.x > W + 30) {
+        state.playerBullets.splice(i, 1);
+      }
+    }
+
+    // Enemy bullets
+    for (let i = state.enemyBullets.length - 1; i >= 0; i--) {
+      const b = state.enemyBullets[i];
+      b.x += b.vx * dt;
+      b.y += b.vy * dt;
+
+      if (Math.hypot(b.x - state.player.x, b.y - state.player.y) < b.r + 16) {
+        state.enemyBullets.splice(i, 1);
+        damagePlayer();
+        continue;
+      }
+
+      if (b.y > H + 40 || b.y < -40 || b.x < -40 || b.x > W + 40) {
+        state.enemyBullets.splice(i, 1);
+      }
+    }
+  }
+
+  function syncActionUI() {
+    const p = state.player;
+    if (!p) return;
+    btnSwing.classList.toggle('hidden', p.cantonTimer <= 0);
+    const pct = Math.floor(p.ultCharge);
+    ultPctEl.textContent = pct + '%';
+    const ready = pct >= 100 && !state.cannon;
+    btnUlt.disabled = !ready;
+    btnUlt.classList.toggle('ready', ready);
+  }
+
+  // --- Rendering ---
+  function drawBackground() {
+    const progress =
+      state.mode === 'TITLE' || state.mode === 'INTRO' || state.mode === 'INTRO_LAUNCH'
+        ? 0
+        : state.mode === 'BOSS'
+          ? 1
+          : Math.min(1, state.ascentTime / state.ascentDuration);
+
+    // Sky gradient transitions from Bund twilight -> Deep Space
+    const grad = ctx.createLinearGradient(0, 0, 0, H);
+    if (progress < 0.5) {
+      grad.addColorStop(0, '#101b3d');
+      grad.addColorStop(0.55, '#1d356b');
+      grad.addColorStop(1, '#314e8a');
+    } else {
+      grad.addColorStop(0, '#040712');
+      grad.addColorStop(0.65, '#0b1430');
+      grad.addColorStop(1, '#142954');
+    }
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, W, H);
+
+    // Stars fade in as we ascend
+    const starAlpha = Math.min(1, 0.25 + progress * 0.85);
+    ctx.fillStyle = `rgba(255, 255, 255, ${starAlpha})`;
+    for (const s of stars) {
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Clouds during mid-ascent
+    if (progress > 0.05 && progress < 0.8) {
+      const cloudAlpha = Math.sin(((progress - 0.05) / 0.75) * Math.PI) * 0.28;
+      ctx.fillStyle = `rgba(220, 236, 255, ${cloudAlpha})`;
+      for (const c of clouds) {
+        ctx.beginPath();
+        ctx.roundRect(c.x - c.w / 2, c.y, c.w, c.h, 18);
+        ctx.fill();
+      }
+    }
+
+    // Blue Earth curve in space (Boss phase)
+    if (progress > 0.75) {
+      const earthAlpha = Math.min(1, (progress - 0.75) / 0.25);
+      ctx.save();
+      ctx.globalAlpha = earthAlpha;
+      const eGrad = ctx.createRadialGradient(W / 2, H + 260, 220, W / 2, H + 260, 420);
+      eGrad.addColorStop(0, '#2a9df4');
+      eGrad.addColorStop(0.78, '#1167b1');
+      eGrad.addColorStop(1, 'rgba(56, 232, 255, 0)');
+      ctx.fillStyle = eGrad;
+      ctx.beginPath();
+      ctx.arc(W / 2, H + 260, 400, Math.PI, 0);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Shanghai Bund silhouette at the very start
+    if (state.mode === 'TITLE' || state.mode === 'INTRO' || state.mode === 'INTRO_LAUNCH' || progress < 0.22) {
+      const offsetY = progress * 550;
+      ctx.save();
+      ctx.translate(0, offsetY);
+      ctx.fillStyle = '#0b132b';
+      ctx.fillRect(0, H - 70, W, 70);
+      const skyline = [
+        [10, 90, 38], [55, 130, 42], [105, 75, 36], [300, 120, 44], [350, 160, 48], [404, 95, 38]
+      ];
+      ctx.fillStyle = '#152245';
+      for (const [bx, bh, bw] of skyline) {
+        ctx.fillRect(bx, H - 70 - bh, bw, bh);
+      }
+      // Huangpu River reflection line
+      ctx.fillStyle = 'rgba(56, 232, 255, 0.25)';
+      ctx.fillRect(0, H - 38, W, 38);
+      global.SpriteBank.drawLabel(ctx, '上海外滩 · 黄浦江', W / 2, H - 20, '#90e0ef', 11);
+      ctx.restore();
+    }
+  }
+
+  // --- American Comic-Book 4-Panel Intro Helpers ---
+  function wrapComicText(text, maxWidth, fontSize) {
+    ctx.save();
+    ctx.font = `800 ${fontSize}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    const lines = [];
+    let line = '';
+    for (const ch of text) {
+      if (ctx.measureText(line + ch).width > maxWidth && line.length > 0) {
+        lines.push(line);
+        line = ch;
+      } else {
+        line += ch;
+      }
+    }
+    if (line) lines.push(line);
+    ctx.restore();
+    return lines;
+  }
+
+  function drawComicBubble(x, y, w, text, tailX, tailDir = 'down', spiky = false) {
+    const fontSize = 13;
+    const lines = wrapComicText(text, w - 20, fontSize);
+    const lineH = 17;
+    const h = Math.max(36, lines.length * lineH + 14);
+
+    ctx.save();
+    // Comic drop shadow
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.85)';
+    ctx.beginPath();
+    ctx.roundRect(x + 3, y + 3, w, h, spiky ? 6 : 14);
+    ctx.fill();
+
+    // Main white bubble
+    ctx.fillStyle = spiky ? '#fff6cc' : '#ffffff';
+    ctx.strokeStyle = '#111111';
+    ctx.lineWidth = 2.8;
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, spiky ? 6 : 14);
+    ctx.fill();
+    ctx.stroke();
+
+    // Speech pointer tail
+    if (tailX != null) {
+      ctx.beginPath();
+      if (tailDir === 'left') {
+        ctx.moveTo(x + 2, y + h * 0.45);
+        ctx.lineTo(x - 14, y + h * 0.62);
+        ctx.lineTo(x + 2, y + h * 0.76);
+      } else {
+        const tx = Math.max(x + 16, Math.min(x + w - 16, tailX));
+        ctx.moveTo(tx - 7, y + h - 1);
+        ctx.lineTo(tx - 12, y + h + 13);
+        ctx.lineTo(tx + 7, y + h - 1);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // Bubble text
+    ctx.font = `800 ${fontSize}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.fillStyle = '#141414';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    lines.forEach((ln, idx) => {
+      ctx.fillText(ln, x + 10, y + 8 + idx * lineH);
+    });
+    ctx.restore();
+  }
+
+  function drawComicStarburst(cx, cy, rOuter, rInner, text, fillColor = '#ffe600', textColor = '#d6002f') {
+    const spikes = 11;
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(-0.12);
+    ctx.beginPath();
+    for (let i = 0; i < spikes * 2; i++) {
+      const r = i % 2 === 0 ? rOuter : rInner;
+      const a = (i * Math.PI) / spikes;
+      const px = Math.cos(a) * r;
+      const py = Math.sin(a) * r * 0.65;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fillStyle = fillColor;
+    ctx.fill();
+    ctx.lineWidth = 2.6;
+    ctx.strokeStyle = '#111111';
+    ctx.stroke();
+
+    ctx.font = '900 12px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = textColor;
+    ctx.fillText(text, 0, 1);
+    ctx.restore();
+  }
+
+  function drawComicHalftone(x, y, w, h, color) {
+    ctx.save();
+    ctx.fillStyle = color;
+    for (let gx = x + 8; gx < x + w; gx += 16) {
+      for (let gy = y + 8; gy < y + h; gy += 16) {
+        ctx.beginPath();
+        ctx.arc(gx, gy, 2.1, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
+
+  function drawComicSpeedlines(cx, cy, radius, color) {
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2;
+    for (let i = 0; i < 22; i++) {
+      const a = (i / 22) * Math.PI * 2 + state.time * 0.25;
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(a) * 32, cy + Math.sin(a) * 32);
+      ctx.lineTo(cx + Math.cos(a) * radius, cy + Math.sin(a) * radius);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function drawComicPanelBox(panelIdx, x, y, w, h, bgColor, drawArtFn) {
+    if (state.comicPanel < panelIdx) return;
+    const isCurrent = state.comicPanel === panelIdx;
+    const pop = isCurrent ? Math.min(1, state.comicPanelAge / 0.16) : 1;
+    const scale = 0.88 + 0.12 * pop;
+
+    ctx.save();
+    ctx.translate(x + w / 2, y + h / 2);
+    ctx.scale(scale, scale);
+    ctx.translate(-(x + w / 2), -(y + h / 2));
+
+    // Comic panel hard black shadow
+    ctx.fillStyle = '#111111';
+    ctx.fillRect(x + 5, y + 5, w, h);
+
+    // Clip to panel frame
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x, y, w, h);
+    ctx.clip();
+
+    ctx.fillStyle = bgColor;
+    ctx.fillRect(x, y, w, h);
+
+    const customId = `intro_panel_${panelIdx}`;
+    if (global.SpriteBank.hasImage(customId)) {
+      global.SpriteBank.drawSprite(ctx, customId, x, y, w, h, { time: state.time });
+    } else {
+      drawArtFn(x, y, w, h);
+    }
+
+    ctx.restore();
+
+    // Thick American comic ink border
+    ctx.strokeStyle = '#111111';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(x, y, w, h);
+    ctx.restore();
+  }
+
+  function drawComicCaption(x, y, text, bg = '#ffe600', fg = '#111111') {
+    ctx.save();
+    ctx.font = '900 12px "PingFang SC", "Microsoft YaHei", sans-serif';
+    const tw = ctx.measureText(text).width + 16;
+    ctx.fillStyle = bg;
+    ctx.strokeStyle = '#111111';
+    ctx.lineWidth = 2.5;
+    ctx.fillRect(x, y, tw, 24);
+    ctx.strokeRect(x, y, tw, 24);
+    ctx.fillStyle = fg;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, x + 8, y + 12);
+    ctx.restore();
+  }
+
+  function drawIntro() {
+    const S = global.SpriteBank;
+    const C = global.CopyStore;
+    const t = state.time;
+
+    // Vintage American comic cream page background
+    ctx.fillStyle = '#f6eed9';
+    ctx.fillRect(0, 0, W, H);
+    drawComicHalftone(0, 0, W, H, 'rgba(17, 17, 17, 0.05)');
+
+    const px = 16;
+    const pw = W - 32;
+    const ph = 176;
+    const gap = 10;
+
+    // --- Panel 1: 纯上海外滩夜景（无冰雪王超人，BGM：夜上海） ---
+    const y1 = 16;
+    drawComicPanelBox(1, px, y1, pw, ph, '#0d1b3e', (x, y, w, h) => {
+      // Romantic retro Shanghai Bund night skyline
+      const sky = ctx.createLinearGradient(0, y, 0, y + h);
+      sky.addColorStop(0, '#091028');
+      sky.addColorStop(0.65, '#1d3266');
+      sky.addColorStop(1, '#31447a');
+      ctx.fillStyle = sky;
+      ctx.fillRect(x, y, w, h);
+      drawComicHalftone(x, y, w, h, 'rgba(255, 209, 102, 0.08)');
+      // Moon & neon glow
+      ctx.fillStyle = '#fff3b0';
+      ctx.beginPath();
+      ctx.arc(x + w - 46, y + 32, 16, 0, Math.PI * 2);
+      ctx.fill();
+      // City silhouette + Huangpu River shimmer
+      ctx.fillStyle = '#0e1733';
+      const bld = [[12, 72, 34], [52, 98, 36], [96, 60, 28], [292, 90, 36], [336, 118, 40], [382, 70, 30]];
+      for (const [bx, bh, bw] of bld) {
+        ctx.fillRect(x + bx, y + h - 28 - bh, bw, bh);
+      }
+      // Oriental Pearl shining peacefully in the center
+      S.drawSprite(ctx, 'boss_pearl_clean', x + w / 2 - 36, y + 18, 72, 138, { time: t });
+      ctx.fillStyle = '#132a5e';
+      ctx.fillRect(x, y + h - 28, w, 28);
+      ctx.fillStyle = 'rgba(255, 209, 102, 0.35)';
+      ctx.fillRect(x + 28, y + h - 18, 120, 3);
+      ctx.fillRect(x + 210, y + h - 11, 150, 3);
+      drawComicCaption(x + 8, y + 8, C.get('comic_1_cap'));
+      // Vintage narration box at bottom-left (no Snowman!)
+      drawComicBubble(x + 12, y + h - 62, 232, C.get('comic_1_say'), null, 'down', true);
+    });
+
+    // --- Panel 2: 冰雪王超人登场河南话自我介绍（顺延） ---
+    const y2 = y1 + ph + gap;
+    drawComicPanelBox(2, px, y2, pw, ph, '#ffd166', (x, y, w, h) => {
+      drawComicSpeedlines(x + 74, y + h * 0.6, 260, 'rgba(255, 110, 40, 0.25)');
+      drawComicHalftone(x, y, w, h, 'rgba(255, 70, 50, 0.1)');
+      ctx.fillStyle = '#1d3557';
+      ctx.fillRect(x, y + h - 26, w, 26);
+      S.drawSprite(ctx, 'boss_pearl_clean', x + w - 76, y + 26, 62, 130, { time: t });
+      S.drawSprite(ctx, 'player_snowman', x + 22, y + h - 106, 66, 86, { time: t, cape: false });
+      drawComicBubble(x + 98, y + 12, 232, C.get('comic_2_say'), x + 100, 'left');
+      drawComicStarburst(x + w - 48, y + h - 30, 42, 26, C.get('comic_2_sfx'));
+    });
+
+    // --- Panel 3: 冰雪王超人给东方明珠拍照（顺延） ---
+    const y3 = y2 + ph + gap;
+    drawComicPanelBox(3, px, y3, pw, ph, '#48cae4', (x, y, w, h) => {
+      drawComicHalftone(x, y, w, h, 'rgba(0, 80, 160, 0.14)');
+      ctx.fillStyle = '#1b263b';
+      ctx.fillRect(x, y + h - 26, w, 26);
+      S.drawSprite(ctx, 'boss_pearl_clean', x + w - 96, y + 14, 72, 148, { time: t });
+      S.drawSprite(ctx, 'player_snowman', x + 28, y + h - 104, 62, 82, { time: t, cape: false });
+      // Little black camera + flash cone
+      ctx.fillStyle = '#111111';
+      ctx.fillRect(x + 88, y + h - 72, 24, 16);
+      ctx.fillStyle = '#90e0ef';
+      ctx.beginPath();
+      ctx.arc(x + 102, y + h - 64, 5, 0, Math.PI * 2);
+      ctx.fill();
+      const flashAlpha = state.comicPanel === 3 ? Math.max(0.15, 0.85 - state.comicPanelAge * 0.9) : 0.18;
+      ctx.fillStyle = `rgba(255, 255, 220, ${flashAlpha})`;
+      ctx.beginPath();
+      ctx.moveTo(x + 112, y + h - 64);
+      ctx.lineTo(x + w - 85, y + 16);
+      ctx.lineTo(x + w - 85, y + h - 24);
+      ctx.closePath();
+      ctx.fill();
+
+      drawComicBubble(x + 12, y + 10, 290, C.get('comic_3_say'), x + 62, 'down');
+      drawComicStarburst(x + 168, y + h - 42, 54, 34, C.get('comic_3_sfx'), '#ffffff', '#111111');
+    });
+
+    // --- Panel 4: 外星人劫走东方明珠（顺延，紧接外滩起飞小动画！） ---
+    const y4 = y3 + ph + gap;
+    drawComicPanelBox(4, px, y4, pw, ph, '#5a189a', (x, y, w, h) => {
+      drawComicSpeedlines(x + w - 95, y + 60, 280, 'rgba(255, 59, 92, 0.35)');
+      drawComicHalftone(x, y, w, h, 'rgba(255, 0, 128, 0.15)');
+      const lift = state.comicPanel === 4 ? Math.min(28, state.comicPanelAge * 24) : 28;
+      ctx.fillStyle = 'rgba(199, 125, 255, 0.35)';
+      ctx.beginPath();
+      ctx.moveTo(x + w - 115, y + 40);
+      ctx.lineTo(x + w - 55, y + 40);
+      ctx.lineTo(x + w - 20, y + h);
+      ctx.lineTo(x + w - 150, y + h);
+      ctx.closePath();
+      ctx.fill();
+      S.drawSprite(ctx, 'boss_pearl_alien', x + w - 122, y + 48 - lift, 74, 134, { time: t });
+      S.drawSprite(ctx, 'enemy_ufo', x + w - 128, y + 8, 86, 44, { time: t });
+      S.drawSprite(ctx, 'player_snowman', x + 18, y + h - 92, 58, 76, { time: t, cape: false });
+      drawComicCaption(x + 8, y + 8, C.get('comic_4_cap'), '#ff3b5c', '#ffffff');
+      drawComicBubble(x + 86, y + 38, 212, C.get('comic_4_say'), x + 88, 'left', true);
+      drawComicStarburst(x + w - 146, y + h - 30, 52, 32, C.get('comic_4_sfx'), '#ffe600', '#d6002f');
+    });
+
+    // Subtle tap-to-next hint at bottom-left
+    S.drawLabel(ctx, C.get('comic_tap_hint'), 112, H - 14, '#111111', 11);
+  }
+
+  function drawLaunchCutscene() {
+    const t = state.phaseTime;
+    const S = global.SpriteBank;
+    const C = global.CopyStore;
+
+    // Oriental Pearl lifting off after t = 1.3s
+    const lift = t > 1.3 ? Math.pow(t - 1.3, 2) * 350 : 0;
+    const pearlY = H - 310 - lift;
+    S.drawSprite(ctx, t > 1.1 ? 'boss_pearl_alien' : 'boss_pearl_clean', W / 2 - 66, pearlY, 132, 240, { time: state.time });
+
+    // UFO tractor beam descending
+    const ufoY = t < 1.0 ? -40 + t * 155 : 115 - lift;
+    S.drawSprite(ctx, 'enemy_ufo', W / 2 - 44, ufoY, 88, 52, { time: state.time });
+    if (t > 0.5 && t < 2.5) {
+      ctx.fillStyle = 'rgba(199, 125, 255, 0.28)';
+      ctx.beginPath();
+      ctx.moveTo(W / 2 - 26, ufoY + 42);
+      ctx.lineTo(W / 2 + 26, ufoY + 42);
+      ctx.lineTo(W / 2 + 86, pearlY + 240);
+      ctx.lineTo(W / 2 - 86, pearlY + 240);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // Snowman puts on Superman cape at t = 2.0s and blasts upward!
+    const capeOn = t >= 2.0;
+    const chaseLift = t > 2.45 ? Math.pow(t - 2.45, 2) * 440 : 0;
+    S.drawSprite(ctx, 'player_snowman', 70, H - 140 - chaseLift, 54, 70, {
+      time: state.time,
+      cape: capeOn
+    });
+    if (t >= 2.0 && t < 2.55) {
+      S.drawLabel(ctx, '唰！披上超人披风！', 110, H - 155, '#ffd166', 13);
+    }
+
+    const line = t < 1.35 ? C.get('intro_launch_1') : t < 2.35 ? C.get('intro_launch_2') : C.get('intro_launch_3');
+    drawDialogBox(line, 58);
+  }
+
+  function drawEndingWin() {
+    const t = state.phaseTime;
+    const S = global.SpriteBank;
+    const C = global.CopyStore;
+    const isHiddenZZ = isHiddenZhengzhouEnding();
+
+    // Show destination city skyline rising up from bottom (Shanghai default vs Hidden Zhengzhou)!
+    const cityProgress = Math.min(1, Math.max(0, (t - 0.8) / 1.4));
+    const cityY = H - cityProgress * 410;
+    if (cityProgress > 0) {
+      S.drawSprite(ctx, isHiddenZZ ? 'bg_zhengzhou' : 'bg_shanghai', 0, cityY, W, 410, { time: state.time });
+    }
+
+    if (t < 1.3) {
+      // Alien UFO popping off and fleeing!
+      const fleeY = 120 - t * 240;
+      S.drawSprite(ctx, 'boss_pearl_clean', W / 2 - 66, 150, 132, 240, { time: state.time });
+      S.drawSprite(ctx, 'enemy_ufo', W / 2 - 38 + t * 90, fleeY, 76, 44, { time: state.time });
+      drawDialogBox(C.get('end_win_1'), 76);
+    } else if (t < 2.9) {
+      // Snowman princess-carrying Oriental Pearl down!
+      const p = (t - 1.3) / 1.6;
+      const carryY = 140 + p * 380;
+      S.drawSprite(ctx, 'ending_princess_carry', W / 2 - 96, carryY, 192, 128, { time: state.time });
+      drawDialogBox(C.get(isHiddenZZ ? 'end_win_2_zz' : 'end_win_2_sh'), 76);
+    } else {
+      // Planted upright right in Zhengzhou (hidden) or Shanghai Lujiazui (normal)!
+      const bounce = t < 3.15 ? Math.sin(((t - 2.9) / 0.25) * Math.PI) * -14 : 0;
+      S.drawSprite(ctx, 'boss_pearl_clean', W / 2 - 58, H - 295 + bounce, 116, 240, { time: state.time });
+      S.drawSprite(ctx, 'player_snowman', W / 2 + 64, H - 122, 50, 66, { time: state.time, cape: true });
+      if (t < 3.5) {
+        S.drawLabel(ctx, isHiddenZZ ? '咔哒！稳稳插在郑州！' : '咔哒！完美归位陆家嘴！', W / 2, H - 315, '#ffd166', 14);
+      }
+    }
+
+    // Confetti
+    for (const cf of state.confetti) {
+      ctx.save();
+      ctx.translate(cf.x, cf.y);
+      ctx.rotate(cf.rot);
+      ctx.fillStyle = cf.color;
+      ctx.fillRect(-cf.size / 2, -cf.size / 2, cf.size, cf.size * 0.6);
+      ctx.restore();
+    }
+  }
+
+  function drawDialogBox(text, y) {
+    ctx.save();
+    ctx.fillStyle = 'rgba(10, 15, 34, 0.86)';
+    ctx.strokeStyle = '#ffd166';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(18, y, W - 36, 54, 14);
+    ctx.fill();
+    ctx.stroke();
+    global.SpriteBank.drawLabel(ctx, text, W / 2, y + 27, '#ffffff', 14);
+    ctx.restore();
+  }
+
+  function drawGameplay() {
+    const S = global.SpriteBank;
+    const p = state.player;
+
+    // Dual gates
+    for (const g of state.gates) {
+      ctx.save();
+      if (g.used) ctx.globalAlpha = 0.32;
+      const gSprite =
+        g.type === 'qiuku'
+          ? 'gate_qiuku'
+          : g.type === 'coin'
+            ? 'gate_coin'
+            : g.type === 'lujiazui'
+              ? 'gate_lujiazui'
+              : 'prop_fulushou';
+      S.drawSprite(ctx, gSprite, g.x - g.w / 2, g.y - g.h / 2, g.w, g.h, {
+        time: state.time,
+        label: g.type === 'fulushou_gate' ? '福禄寿三件套' : undefined
+      });
+      ctx.restore();
+    }
+
+    // Boss laser warning / beam
+    if (state.boss && state.boss.laserState !== 'idle') {
+      const b = state.boss;
+      if (b.laserState === 'warn') {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(255, 59, 92, 0.85)';
+        ctx.lineWidth = 3;
+        ctx.setLineDash([10, 8]);
+        ctx.beginPath();
+        ctx.moveTo(b.laserX, b.y + 80);
+        ctx.lineTo(b.laserX, H);
+        ctx.stroke();
+        ctx.restore();
+      } else if (b.laserState === 'fire') {
+        ctx.fillStyle = 'rgba(199, 125, 255, 0.85)';
+        ctx.fillRect(b.laserX - 24, b.y + 80, 48, H - b.y);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(b.laserX - 10, b.y + 80, 20, H - b.y);
+      }
+    }
+
+    // Boss
+    if (state.boss) {
+      const b = state.boss;
+      ctx.save();
+      if (b.flash > 0) ctx.filter = 'brightness(1.8)';
+      S.drawSprite(ctx, 'boss_pearl_alien', b.x - b.w / 2, b.y - b.h / 2, b.w, b.h, { time: state.time });
+      ctx.restore();
+    }
+
+    // Enemies
+    for (const e of state.enemies) {
+      ctx.save();
+      if (e.flash > 0) ctx.filter = 'brightness(1.9)';
+      S.drawSprite(ctx, e.type === 'drone' ? 'enemy_drone' : 'enemy_ufo', e.x - e.w / 2, e.y - e.h / 2, e.w, e.h, {
+        time: state.time
+      });
+      ctx.restore();
+    }
+
+    // Pickups
+    for (const pk of state.pickups) {
+      const spriteId =
+        pk.type === 'canton'
+          ? 'prop_canton_tower'
+          : pk.type === 'fulushou'
+            ? 'prop_fulushou'
+            : pk.type === 'cctv'
+              ? 'prop_cctv_thruster'
+              : 'prop_guangxi_cannon';
+      const bob = Math.sin(state.time * 6) * 4;
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255, 209, 102, 0.75)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(pk.x, pk.y + bob, 40, 0, Math.PI * 2);
+      ctx.stroke();
+      S.drawSprite(ctx, spriteId, pk.x - pk.w / 2, pk.y - pk.h / 2 + bob, pk.w, pk.h, { time: state.time });
+      ctx.restore();
+    }
+
+    // Armstrong Cannon Ultimate (Guangxi New Media Center!)
+    if (state.cannon) {
+      const c = state.cannon;
+      const cx = p.x;
+      const cy = p.y - 68;
+      if (c.state === 'fire') {
+        // Blinding white-cyan vertical beam
+        ctx.save();
+        ctx.fillStyle = 'rgba(56, 232, 255, 0.45)';
+        ctx.fillRect(cx - 82, 0, 164, cy);
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.94)';
+        ctx.fillRect(cx - 52, 0, 104, cy);
+        ctx.restore();
+      } else {
+        // Charge glow
+        const r = 24 + (1 - c.timer) * 42;
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.45)';
+        ctx.beginPath();
+        ctx.arc(cx, cy - 35, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      S.drawSprite(ctx, 'prop_guangxi_cannon', cx - 42, cy - 48, 84, 96, { time: state.time });
+    }
+
+    // Player bullets (Snowballs / Peaches / Reflected Homerun Orbs / SWFC Bottle Opener)
+    for (const b of state.playerBullets) {
+      if (b.kind === 'opener') {
+        S.drawSprite(ctx, 'prop_lujiazui_opener', b.x - 26, b.y - 44, 52, 88, { time: state.time });
+      } else if (b.kind === 'homerun') {
+        ctx.fillStyle = '#38e8ff';
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, b.r * 0.55, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        S.drawSprite(ctx, b.kind === 'peach' ? 'bullet_peach' : 'bullet_snowball', b.x - b.r, b.y - b.r, b.r * 2, b.r * 2);
+      }
+    }
+
+    // Enemy bullets
+    for (const b of state.enemyBullets) {
+      if (b.reflectable) {
+        // Big glowing purple reflectable orb (begging to be hit by Guangzhou Tower!)
+        ctx.save();
+        ctx.fillStyle = '#c77dff';
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        S.drawLabel(ctx, '弹', b.x, b.y, '#ffffff', 11);
+        ctx.restore();
+      } else {
+        ctx.fillStyle = '#ff4d6d';
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#ffd166';
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, b.r * 0.45, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // Player + Fulushou 3 orbiting wingmen + Guangzhou Tower bat
+    if (p) {
+      // Fulushou 3 orbiting wingmen (福 / 禄 / 寿)
+      if (p.fulushouTimer > 0) {
+        const labels = ['福', '禄', '寿'];
+        for (let k = 0; k < 3; k++) {
+          const ang = state.time * 3.2 + (k * Math.PI * 2) / 3;
+          const ox = p.x + Math.cos(ang) * 58;
+          const oy = p.y + Math.sin(ang) * 44;
+          S.drawSprite(ctx, 'prop_fulushou', ox - 16, oy - 16, 32, 32, { time: state.time, label: labels[k] });
+        }
+      }
+
+      // Shield ring
+      if (p.shield > 0) {
+        ctx.strokeStyle = 'rgba(255, 209, 102, 0.85)';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 40, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      // CCTV "Big Pants" twin-jet thruster strapped behind Snowman!
+      if (p.cctvTimer > 0) {
+        S.drawSprite(ctx, 'prop_cctv_thruster', p.x - 32, p.y - 20, 64, 66, {
+          time: state.time,
+          firing: true
+        });
+      }
+
+      // Shanghai Tower spinning egg-whisk vortex ahead of Snowman!
+      if (p.whiskTimer > 0) {
+        S.drawSprite(ctx, 'prop_lujiazui_whisk', p.x - 56, p.y - 142, 112, 112, { time: state.time });
+      }
+
+      // Snowman
+      ctx.save();
+      if (p.invuln > 0 && Math.floor(state.time * 16) % 2 === 0) {
+        ctx.globalAlpha = 0.4;
+      }
+      S.drawSprite(ctx, 'player_snowman', p.x - p.w / 2, p.y - p.h / 2, p.w, p.h, { time: state.time, cape: true });
+      ctx.restore();
+
+      // Guangzhou Tower Baseball Bat!
+      if (p.cantonTimer > 0) {
+        const swingProg = p.swingAnim > 0 ? 1 - p.swingAnim / 0.28 : 0;
+        const rot = p.swingAnim > 0 ? -1.45 + swingProg * 2.9 : -1.15 + Math.sin(state.time * 8) * 0.1;
+
+        if (p.swingAnim > 0) {
+          ctx.save();
+          ctx.strokeStyle = 'rgba(56, 232, 255, 0.7)';
+          ctx.lineWidth = 14;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y - 24, 96, -Math.PI * 0.92, -Math.PI * 0.08);
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        ctx.save();
+        ctx.translate(p.x + 18, p.y - 10);
+        ctx.rotate(rot);
+        S.drawSprite(ctx, 'prop_canton_tower', -14, -108, 28, 112, { time: state.time });
+        ctx.restore();
+      }
+    }
+
+    // Particles
+    for (const pt of state.particles) {
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
+      ctx.fillStyle = pt.color;
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, pt.r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    drawHUD();
+  }
+
+  function drawHUD() {
+    const p = state.player;
+    const S = global.SpriteBank;
+
+    // Top-left HP & score
+    ctx.save();
+    ctx.fillStyle = 'rgba(10, 15, 34, 0.72)';
+    ctx.beginPath();
+    ctx.roundRect(10, 10, 210, 52, 12);
+    ctx.fill();
+
+    let hearts = '';
+    for (let i = 0; i < p.maxHp; i++) hearts += i < p.hp ? '❤️' : '🤍';
+    if (p.shield > 0) hearts += ' 🛡️'.repeat(p.shield);
+    ctx.font = '700 13px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText(hearts, 20, 30);
+    ctx.fillStyle = '#ffd166';
+    const noHitTag = state.damageTaken === 0 ? ' · ✨无伤' : '';
+    ctx.fillText(`得分 ${state.score}  |  本垒打 ${state.homeruns}${noHitTag}`, 20, 50);
+    ctx.restore();
+
+    // Active buff chips
+    let buffY = 74;
+    if (p.cantonTimer > 0) {
+      S.drawLabel(ctx, `🗼 广州塔弹反 ${p.cantonTimer.toFixed(1)}s`, 84, buffY, '#38e8ff', 12);
+      buffY += 18;
+    }
+    if (p.fulushouTimer > 0) {
+      S.drawLabel(ctx, `🍑 福禄寿(寿桃) ${p.fulushouTimer.toFixed(1)}s`, 88, buffY, '#ff8fab', 12);
+      buffY += 18;
+    }
+    if (p.lujiazuiTimer > 0) {
+      S.drawLabel(ctx, `🏙️ 陆家嘴三件套 ${p.lujiazuiTimer.toFixed(1)}s`, 92, buffY, '#72efdd', 12);
+      buffY += 18;
+    }
+    if (p.cctvTimer > 0) {
+      S.drawLabel(ctx, `🚀 大裤衩推进 ${p.cctvTimer.toFixed(1)}s`, 84, buffY, '#38e8ff', 12);
+    }
+
+    // Ascent progress bar or Boss HP bar
+    if (state.mode === 'ASCENT') {
+      const pct = Math.min(1, state.ascentTime / state.ascentDuration);
+      ctx.fillStyle = 'rgba(255,255,255,0.16)';
+      ctx.fillRect(10, H - 18, W - 20, 6);
+      ctx.fillStyle = '#38e8ff';
+      ctx.fillRect(10, H - 18, (W - 20) * pct, 6);
+    } else if (state.mode === 'BOSS' && state.boss) {
+      const b = state.boss;
+      const pct = Math.max(0, b.hp / b.maxHp);
+      ctx.fillStyle = 'rgba(10, 15, 34, 0.8)';
+      ctx.beginPath();
+      ctx.roundRect(16, 68, W - 32, 24, 8);
+      ctx.fill();
+      ctx.fillStyle = b.phase === 3 ? '#ff3b5c' : b.phase === 2 ? '#c77dff' : '#ff7b47';
+      ctx.beginPath();
+      ctx.roundRect(20, 72, (W - 40) * pct, 16, 6);
+      ctx.fill();
+      S.drawLabel(ctx, `星际东方明珠 P${b.phase}/3`, W / 2, 80, '#ffffff', 11);
+    }
+
+    // Support Banner
+    if (state.banner) {
+      const bn = state.banner;
+      const alpha = Math.min(1, bn.timer * 2, (bn.maxTimer - bn.timer) * 4 + 0.1);
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = 'rgba(14, 22, 48, 0.9)';
+      ctx.strokeStyle = '#ffd166';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(16, 102, W - 32, 54, 12);
+      ctx.fill();
+      ctx.stroke();
+      S.drawLabel(ctx, bn.title, W / 2, 120, '#ffd166', 14);
+      S.drawLabel(ctx, bn.sub, W / 2, 141, '#ffffff', 12);
+      ctx.restore();
+    }
+
+    // Right-to-left scrolling danmaku layer is drawn in render() so it works in Intro/Gameplay/Ending!
+  }
+
+  function drawDanmakuLayer() {
+    if (!state.danmaku.length) return;
+    ctx.save();
+    ctx.globalAlpha = 0.92;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    for (const d of state.danmaku) {
+      ctx.font = `700 ${d.size}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.lineWidth = 3.5;
+      ctx.strokeStyle = 'rgba(0, 0, 0, 0.85)';
+      ctx.strokeText(d.text, d.x, d.y);
+      ctx.fillStyle = d.color;
+      ctx.fillText(d.text, d.x, d.y);
+    }
+    ctx.restore();
+  }
+
+  function render() {
+    ctx.save();
+    if (state.shake > 0) {
+      ctx.translate((Math.random() - 0.5) * state.shake, (Math.random() - 0.5) * state.shake);
+    }
+
+    drawBackground();
+
+    if (state.mode === 'TITLE') {
+      global.SpriteBank.drawSprite(ctx, 'boss_pearl_clean', W / 2 - 58, H - 300, 116, 230, { time: state.time });
+      global.SpriteBank.drawSprite(ctx, 'player_snowman', 72, H - 150, 52, 68, { time: state.time, cape: true });
+    } else if (state.mode === 'INTRO') {
+      drawIntro();
+    } else if (state.mode === 'INTRO_LAUNCH') {
+      drawLaunchCutscene();
+    } else if (state.mode === 'ASCENT' || state.mode === 'BOSS') {
+      drawGameplay();
+    } else if (state.mode === 'ENDING_WIN') {
+      drawEndingWin();
+    } else if (state.mode === 'ENDING_LOSE') {
+      drawGameplay();
+    }
+
+    drawDanmakuLayer();
+    ctx.restore();
+  }
+
+  // --- Event Listeners ---
+  function getCanvasPos(clientX, clientY) {
+    const rect = canvas.getBoundingClientRect();
+    return {
+      x: ((clientX - rect.left) / rect.width) * W,
+      y: ((clientY - rect.top) / rect.height) * H
+    };
+  }
+
+  canvas.addEventListener('pointerdown', (e) => {
+    global.SoundFX.unlock();
+    if (state.mode === 'INTRO') {
+      advanceComicPanel();
+      return;
+    }
+    if (state.mode === 'INTRO_LAUNCH') {
+      finishIntro();
+      return;
+    }
+    const pos = getCanvasPos(e.clientX, e.clientY);
+    pointer.active = true;
+    pointer.lastX = pos.x;
+    pointer.lastY = pos.y;
+    canvas.setPointerCapture(e.pointerId);
+  });
+
+  canvas.addEventListener('pointermove', (e) => {
+    if (!pointer.active || !state.player) return;
+    if (state.mode !== 'ASCENT' && state.mode !== 'BOSS') return;
+    const pos = getCanvasPos(e.clientX, e.clientY);
+    state.player.x += pos.x - pointer.lastX;
+    state.player.y += pos.y - pointer.lastY;
+    pointer.lastX = pos.x;
+    pointer.lastY = pos.y;
+  });
+
+  canvas.addEventListener('pointerup', () => {
+    pointer.active = false;
+  });
+  canvas.addEventListener('pointercancel', () => {
+    pointer.active = false;
+  });
+
+  window.addEventListener('keydown', (e) => {
+    keys[e.code] = true;
+    if (e.code === 'Space' || e.code === 'KeyJ') {
+      if (state.mode === 'INTRO') {
+        e.preventDefault();
+        advanceComicPanel();
+      } else if (state.mode === 'INTRO_LAUNCH') {
+        e.preventDefault();
+        finishIntro();
+      } else if (state.mode === 'ASCENT' || state.mode === 'BOSS') {
+        e.preventDefault();
+        triggerSwing();
+      }
+    } else if (e.code === 'KeyK') {
+      triggerUlt();
+    } else if (e.code === 'Enter') {
+      if (state.mode === 'TITLE') startPlay();
+      else if (state.mode === 'INTRO') advanceComicPanel();
+      else if (state.mode === 'INTRO_LAUNCH') finishIntro();
+    }
+  });
+
+  window.addEventListener('keyup', (e) => {
+    keys[e.code] = false;
+  });
+
+  btnStart.addEventListener('click', startPlay);
+  btnRetry.addEventListener('click', startPlay);
+  btnSkip.addEventListener('click', finishIntro);
+  btnSwing.addEventListener('click', triggerSwing);
+  btnUlt.addEventListener('click', triggerUlt);
+
+  btnMute.addEventListener('click', () => {
+    const next = !global.SoundFX.isMuted();
+    global.SoundFX.setMuted(next);
+    btnMute.textContent = next ? '🔇' : '🔊';
+  });
+
+  btnTilt.addEventListener('click', toggleTiltControl);
+
+  btnDebugToggle.addEventListener('click', () => {
+    debugBar.classList.toggle('hidden');
+  });
+
+  debugBar.addEventListener('click', (e) => {
+    const action = e.target.getAttribute('data-debug');
+    if (!action) return;
+    if (state.mode === 'TITLE' || state.mode === 'INTRO' || state.mode === 'INTRO_LAUNCH') {
+      startPlay();
+      finishIntro();
+    }
+    if (action === 'canton') spawnPickup('canton', state.player.x, 120);
+    if (action === 'gates2') spawnTrioGates();
+    if (action === 'cctv') spawnPickup('cctv', state.player.x, 120);
+    if (action === 'ult') {
+      state.player.ultCharge = 100;
+      triggerUlt();
+    }
+    if (action === 'boss') enterBossPhase();
+    if (action === 'win_zz') {
+      state.endingOverride = 'zhengzhou';
+      startVictory();
+    }
+    if (action === 'win_sh') {
+      state.endingOverride = 'shanghai';
+      startVictory();
+    }
+  });
+
+  // Main loop
+  let lastTs = performance.now();
+  function loop(ts) {
+    const dt = Math.min(0.05, (ts - lastTs) / 1000);
+    lastTs = ts;
+    update(dt);
+    render();
+    requestAnimationFrame(loop);
+  }
+
+  // Boot
+  global.SpriteBank.preloadSprites();
+  resetGame();
+  global.CopyStore.load().then(() => {
+    applyCopyToDOM();
+    requestAnimationFrame(loop);
+  });
+})(window);

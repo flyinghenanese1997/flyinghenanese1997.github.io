@@ -1,0 +1,224 @@
+# =========================================================
+# 雪王大战上海滩 · 独立文案与弹幕池（可直接修改）
+# 说明：
+# 1. 每行格式为：ID = 文案内容
+# 2. 以 # 开头的行是注释，会被游戏忽略
+# 3. 弹幕池规则：同一前缀（如 dm_canton_1、dm_canton_2...）下的所有行
+#    都会在对应事件发生时随机抽多条，从右往左飞过屏幕！
+#    你可以直接加行（比如加 dm_canton_9 = xxx）或删改，保存刷新即生效。
+# =========================================================
+
+# --- 1. 标题页与基础 UI ---
+ui_title = 雪王大战上海滩
+ui_subtitle = 冰雪王超人紧急出动：从外星人手里救回东方明珠！
+ui_start_btn = 披上披风，出发！
+ui_tip_mobile = 单指滑动/📱倾斜走位 · 自动扔雪球 · 右下角放大招
+ui_tip_pc = 方向键/WASD移动 · 空格挥棒弹反 · K键放神炮
+ui_btn_swing = 挥棒
+ui_btn_ult = 发射神炮
+ui_skip = 跳过 >>
+
+# --- 2. 开场美漫四格分镜（BGM：夜上海；点击画面切下一格） ---
+comic_1_cap = 上海 · 外滩之夜
+comic_1_say = 夜上海，夜上海，你是个不夜城……华灯起，车声响，歌舞升平。
+
+comic_2_say = 俺姓王，冰雪聪明一超人，大伙都叫俺冰雪王超人！今儿个专门来上海，逛逛这东方明珠电视塔，真中！
+comic_2_sfx = 真中!
+
+comic_3_say = 来，给这大铁塔拍张照发朋友圈，搁咱老家可瞅不见这稀罕玩意儿！
+comic_3_sfx = 咔嚓! CLICK!
+
+comic_4_cap = 突发事件!!
+comic_4_say = 咦——弄啥嘞？！不好啦，东方明珠电视塔叫外星人抓走啦！
+comic_4_sfx = ZAP!! 嗖—!
+
+comic_tap_hint = 点击画面下一格 · 右下角跳过
+
+# --- 2.5 外滩起飞小动画（紧接四格漫画后，无缝切入开战） ---
+intro_launch_1 = 不好啦，东方明珠电视塔叫外星人抓走啦！
+intro_launch_2 = 外星人：“这根发光的巨型棒棒糖归我们了！”
+intro_launch_3 = 冰雪王超人：“站住！看俺把塔给恁抢回来！”
+
+# --- 3. 全国各地标支援横幅 ---
+banner_canton_title = 【广东驰援】广州塔空投到位！
+banner_canton_sub = 抡起小蛮腰，把外星能量球抽回去！
+banner_fulushou_title = 【河北驰援】福禄寿天团显灵！
+banner_fulushou_sub = 回血 + 变金币 + 雪球升级扔大寿桃！
+banner_lujiazui_title = 【陆家嘴亲友团】三件套全军出击！
+banner_lujiazui_sub = 打蛋器清弹 + 开瓶器破防 + 注射器回血超频！
+banner_cctv_title = 【北京驰援】大裤衩推进器点火！
+banner_cctv_sub = 双裤管喷蓝火超音速加速，霸体撞飞外星怪！
+banner_guangxi_title = 【广西神秘驰援】回旋加速大厦就位！
+banner_guangxi_sub = 全体起立！准备释放终极宇宙神炮！
+banner_gates_title = 【跨省补给站】二选一穿门强化！
+banner_gates_sub = 左穿大秋裤护体，右穿大铜钱加火力！
+banner_gates2_title = 【三件套二选一】强力支援空降！
+banner_gates2_sub = 左选陆家嘴三件套，右选福禄寿三件套！
+gate_left_label = 苏州大秋裤：移速+护甲
+gate_right_label = 沈阳大铜钱：火力升级
+gate2_left_label = 陆家嘴三件套
+gate2_right_label = 福禄寿三件套
+
+# --- 4. 真·滚屏弹幕池（从右往左飞，每个事件会一次飞出多条） ---
+
+# 4.0 通用气氛弹幕（高潮事件会自动混入几条）
+dm_hype_1 = 哈哈哈哈哈哈哈
+dm_hype_2 = wwwwwww
+dm_hype_3 = 草草草草草
+dm_hype_4 = 笑死我了
+dm_hype_5 = 6666666
+dm_hype_6 = 前方高能！！
+dm_hype_7 = 这游戏精神状态太超前了
+
+# 4.1 开场美漫弹幕
+dm_intro_1 = 哈哈哈哈这河南话怎么这么上头
+dm_intro_2 = 俺姓王，冰雪王超人，真中！！
+dm_intro_3 = 咦——弄啥嘞草草草
+dm_intro_4 = 刚拍完照塔就没了哈哈哈
+dm_intro_5 = 美漫画风配河南话笑死我了
+dm_intro_6 = wwwwww
+dm_intro_7 = 红披风一披直接起飞！！
+
+# 4.15 刚起飞弹幕（外滩起飞瞬间）
+dm_launch_1 = 河南人起飞
+dm_launch_2 = 河南人真的会飞！
+dm_launch_3 = 飞翔的河南人！
+dm_launch_4 = 披风一披直接上天哈哈哈
+dm_launch_5 = 冰雪王超人冲啊！！
+dm_launch_6 = 哈哈哈哈哈哈
+dm_launch_7 = wwwwww
+
+# 4.2 获得广州塔弹幕
+dm_canton_1 = 获得神器广州塔！
+dm_canton_2 = 广州人民发来贺电！
+dm_canton_3 = 广州塔不是这样用的啊喂！
+dm_canton_4 = 小蛮腰：我怎么成棒球棍了
+dm_canton_5 = 物理意义上的小蛮腰暴击
+dm_canton_6 = 哈哈哈哈哈哈
+dm_canton_7 = wwwwww
+dm_canton_8 = 草草草草
+
+# 4.3 广州塔本垒打弹反弹幕
+dm_homerun_1 = 本垒打！！
+dm_homerun_2 = 完美弹反！这球直接抽回陆家嘴了！
+dm_homerun_3 = 脆响！！外星人吃我一记小蛮腰！
+dm_homerun_4 = 广州塔：这辈子没想过自己这么能打
+dm_homerun_5 = 好球！！
+dm_homerun_6 = 666666
+dm_homerun_7 = 草草草草
+
+# 4.4 获得福禄寿大楼（寿桃 Buff）弹幕
+dm_fulushou_1 = 河北人民发来贺电！
+dm_fulushou_2 = 福禄寿三老头显灵啦！
+dm_fulushou_3 = 寿星加持！雪球全变成大寿桃了！
+dm_fulushou_4 = 只要够土够喜庆，外星人就打不过！
+dm_fulushou_5 = 沾沾喜气沾沾喜气
+dm_fulushou_6 = 哈哈哈哈三老头绕着转太离谱了
+dm_fulushou_7 = wwwwww
+dm_fulushou_8 = 草草草
+
+# 4.42 获得陆家嘴三件套（打蛋器+开瓶器+注射器）弹幕
+dm_lujiazui_1 = 上海陆家嘴亲友团亲自出战！
+dm_lujiazui_2 = 打蛋器开瓶器注射器全部到位！！
+dm_lujiazui_3 = 上海中心：把外星人全打成蛋花！
+dm_lujiazui_4 = 环球金融中心：啵的一声撬开UFO盖子！
+dm_lujiazui_5 = 金茂大厦：冰雪王超人来扎一针回血超频！
+dm_lujiazui_6 = 邻居叮嘱：一定要把东方明珠带回陆家嘴啊！
+dm_lujiazui_7 = 哈哈哈哈厨房医疗三件套太强了
+dm_lujiazui_8 = 草草草草
+
+# 4.45 获得大裤衩推进器弹幕
+dm_cctv_1 = 北京人民发来贺电！
+dm_cctv_2 = 大裤衩推进器点火起飞！！
+dm_cctv_3 = 大裤衩：我怎么成喷气背包了啊喂！
+dm_cctv_4 = 双裤管喷蓝火笑死我了
+dm_cctv_5 = 物理意义上的双引擎推进！
+dm_cctv_6 = 冰雪王超人开启超音速模式！
+dm_cctv_7 = 哈哈哈哈哈哈
+dm_cctv_8 = 草草草草
+
+# 4.5 穿过双选门弹幕
+dm_qiuku_1 = 苏州人民发来贺电！
+dm_qiuku_2 = 穿上苏州大秋裤！丝滑加护甲！
+dm_qiuku_3 = 秋裤战甲启动！
+dm_qiuku_4 = 哈哈哈哈哈大秋裤护体
+dm_qiuku_5 = wwwwww
+
+dm_coin_1 = 沈阳人民发来贺电！
+dm_coin_2 = 穿过沈阳大铜钱！雪球火力升级！
+dm_coin_3 = 有钱能使雪王推磨
+dm_coin_4 = 火力全开！！
+dm_coin_5 = 666666
+
+# 4.6 广西阿姆斯特朗回旋加速炮弹幕
+dm_cannon_1 = 这不是阿姆斯特朗回旋加速喷气式阿姆斯特朗炮吗？！
+dm_cannon_2 = 还原度也太高了吧喂！！
+dm_cannon_3 = 广西人民发来终极贺电！
+dm_cannon_4 = 广西建筑界请求出战，全屏蒸发！
+dm_cannon_5 = 完成度真高啊喂！
+dm_cannon_6 = 这栋楼怎么还带激光的啊
+dm_cannon_7 = 草草草草草草
+dm_cannon_8 = 哈哈哈哈哈哈哈哈
+dm_cannon_9 = wwwwwww
+
+# 4.7 Boss 战弹幕
+dm_boss_1 = 警告！外星魔改东方明珠来了！
+dm_boss_2 = 东方明珠高达出击！
+dm_boss_3 = 保护我方东方明珠，别拆坏了！
+dm_boss_4 = 前方高能！弹幕护体！
+dm_boss_5 = 冰雪王超人冲啊！
+dm_boss_6 = wwwwww
+
+# 4.8 冰雪王超人受击弹幕
+dm_hit_1 = 哎哟！冰雪王超人化了一口！
+dm_hit_2 = 差点掉回黄浦江里！
+dm_hit_3 = 别打脸，还要上热搜呢！
+dm_hit_4 = 痛痛痛快躲开啊
+dm_hit_5 = 哈哈哈哈躲一下啊喂
+
+# 4.9 隐藏结局：郑州神反转弹幕（无伤通关 + 选福禄寿三件套解锁）
+dm_win_zz_1 = ？？？？？
+dm_win_zz_2 = 卧槽！无伤大佬把隐藏结局打出来了！！
+dm_win_zz_3 = 等等，这背景怎么看着像郑州？！
+dm_win_zz_4 = 福禄寿三老头：不是让你送回上海吗你怎么抱郑州去了？！
+dm_win_zz_5 = 辛辛苦苦打个无伤结果给抱回郑州了草草草！！
+dm_win_zz_6 = 大玉米和二七塔都看傻了哈哈哈
+dm_win_zz_7 = 河南人民发来贺电！！
+dm_win_zz_8 = 谢谢上海老铁送来的东方明珠！
+dm_win_zz_9 = 公主抱笑死我了
+dm_win_zz_10 = 哈哈哈哈哈哈哈哈
+dm_win_zz_11 = wwwwwww
+
+# 4.10 普通结局：上海结局弹幕（常规通关）
+dm_win_sh_1 = 成功把东方明珠安全送回上海陆家嘴了！！
+dm_win_sh_2 = 陆家嘴三件套感动哭了：兄弟你终于回来了！
+dm_win_sh_3 = 上海人民发来贺电！！
+dm_win_sh_4 = 冰雪王超人公主抱太帅了！
+dm_win_sh_5 = 听说无伤加福禄寿还有离谱隐藏结局？？
+dm_win_sh_6 = 外滩夜景恢复和平啦！
+dm_win_sh_7 = 6666666
+dm_win_sh_8 = wwwwwww
+
+# --- 5. Boss 战阶段横幅台词 ---
+boss_appear = 警告！被外星人魔改的「星际东方明珠」出现了！
+boss_p1_say = 外星人：“见识一下魔改三球战舰的推进力吧！”
+boss_p2_break = 底部外星推进器已清除！小心中球的外星能量球！
+boss_p2_hint = 提示：捡起广州塔，把紫色能量球抽回 Boss 脸上！
+boss_p3_break = 触手已清理！塔顶 UFO 控制舱暴露，准备终结它！
+boss_p3_ult = 广西神秘支援已蓄满！点击发射阿姆斯特朗炮！
+
+# --- 6. 胜利结局与失败重试 ---
+end_win_1 = 外星人：“地球的建筑太离谱了！我们撤！”
+end_win_2_zz = 冰雪王超人一个公主抱稳稳接住电视塔，安全放回了地面！
+end_win_title_zz = 可喜可贺！冰雪王超人拯救了郑州东方明珠电视塔！
+end_win_badge_zz = 🏆 隐藏结局解锁 · 无伤通关 + 福禄寿三件套
+end_win_2_sh = 冰雪王超人一个公主抱稳稳接住电视塔，完美插回上海陆家嘴原底座！
+end_win_title_sh = 可喜可贺！冰雪王超人把东方明珠安全送回了上海！
+end_win_badge_sh = 普通结局 · 上海滩恢复和平
+end_win_hint_hidden = 隐藏结局线索：选择「福禄寿三件套」并全程无伤通关
+end_win_thanks = 跨省驰援鸣谢：上海陆家嘴三件套 · 河北福禄寿 · 北京大裤衩 · 广东广州塔 · 江苏大秋裤 · 辽宁大铜钱 · 广西神秘大厦
+end_win_retry = 再救一次东方明珠
+
+end_lose_title = 冰雪王超人融化了……
+end_lose_sub = 东方明珠正被外星人拖向火星，快冰箱续命再来一把！
+end_lose_retry = 重新冻硬，再战外滩！

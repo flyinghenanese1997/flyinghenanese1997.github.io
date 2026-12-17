@@ -1,0 +1,601 @@
+(function (global) {
+  const SPRITE_IDS = [
+    'player_snowman',
+    'boss_pearl_clean',
+    'boss_pearl_alien',
+    'prop_canton_tower',
+    'prop_fulushou',
+    'prop_cctv_thruster',
+    'prop_guangxi_cannon',
+    'gate_qiuku',
+    'gate_coin',
+    'gate_lujiazui',
+    'prop_lujiazui_whisk',
+    'prop_lujiazui_opener',
+    'enemy_ufo',
+    'enemy_drone',
+    'ending_princess_carry',
+    'bg_zhengzhou',
+    'bg_shanghai',
+    'intro_panel_1',
+    'intro_panel_2',
+    'intro_panel_3',
+    'intro_panel_4',
+    'bullet_snowball',
+    'bullet_peach'
+  ];
+
+  const images = {};
+
+  function preloadSprites() {
+    for (const id of SPRITE_IDS) {
+      const img = new Image();
+      img._loaded = false;
+      img.onload = () => {
+        img._loaded = true;
+      };
+      img.onerror = () => {
+        img._loaded = false;
+      };
+      img.src = `./assets/sprites/${id}.png`;
+      images[id] = img;
+    }
+  }
+
+  function hasImage(id) {
+    const img = images[id];
+    return !!(img && img._loaded && img.naturalWidth > 0);
+  }
+
+  function roundRect(ctx, x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, r);
+  }
+
+  function drawLabel(ctx, text, cx, cy, color = '#ffffff', size = 12) {
+    ctx.save();
+    ctx.font = `700 ${size}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = 'rgba(0, 0, 0, 0.72)';
+    ctx.strokeText(text, cx, cy);
+    ctx.fillStyle = color;
+    ctx.fillText(text, cx, cy);
+    ctx.restore();
+  }
+
+  function drawPlaceholder(ctx, id, x, y, w, h, opts = {}) {
+    const t = opts.time || 0;
+    const cx = x + w / 2;
+    const cy = y + h / 2;
+
+    ctx.save();
+    switch (id) {
+      case 'player_snowman': {
+        // Red Superman cape fluttering behind snowman
+        if (opts.cape !== false) {
+          const flutter = Math.sin(t * 16) * 5;
+          ctx.fillStyle = '#e62e4d';
+          ctx.beginPath();
+          ctx.moveTo(cx - w * 0.28, y + h * 0.34);
+          ctx.lineTo(cx + w * 0.28, y + h * 0.34);
+          ctx.lineTo(cx + w * 0.56 + flutter, y + h + 14);
+          ctx.lineTo(cx - w * 0.56 + flutter * 0.6, y + h + 12);
+          ctx.closePath();
+          ctx.fill();
+        }
+        // Main snowman placeholder block
+        ctx.fillStyle = '#f8fbff';
+        ctx.strokeStyle = '#9ec5ff';
+        ctx.lineWidth = 2;
+        roundRect(ctx, x + 4, y + 10, w - 8, h - 10, 14);
+        ctx.fill();
+        ctx.stroke();
+
+        // Little gold crown
+        ctx.fillStyle = '#ffd166';
+        ctx.beginPath();
+        ctx.moveTo(cx - 12, y + 12);
+        ctx.lineTo(cx - 9, y);
+        ctx.lineTo(cx, y + 7);
+        ctx.lineTo(cx + 9, y);
+        ctx.lineTo(cx + 12, y + 12);
+        ctx.closePath();
+        ctx.fill();
+
+        // Eyes & smile
+        ctx.fillStyle = '#1b2438';
+        ctx.beginPath();
+        ctx.arc(cx - 7, y + 25, 2.5, 0, Math.PI * 2);
+        ctx.arc(cx + 7, y + 25, 2.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#ff6b4a';
+        ctx.beginPath();
+        ctx.moveTo(cx, y + 27);
+        ctx.lineTo(cx + 9, y + 30);
+        ctx.lineTo(cx, y + 33);
+        ctx.closePath();
+        ctx.fill();
+
+        drawLabel(ctx, '冰雪王超人', cx, y + h - 12, '#1b2438', 9);
+        break;
+      }
+
+      case 'boss_pearl_clean':
+      case 'boss_pearl_alien': {
+        const isAlien = id === 'boss_pearl_alien';
+        // Outer placeholder frame so user sees landmark hitbox clearly
+        ctx.fillStyle = isAlien ? 'rgba(130, 32, 180, 0.28)' : 'rgba(255, 118, 170, 0.22)';
+        ctx.strokeStyle = isAlien ? '#c77dff' : '#ff85b3';
+        ctx.lineWidth = 2;
+        roundRect(ctx, x, y, w, h, 14);
+        ctx.fill();
+        ctx.stroke();
+
+        // Oriental Pearl silhouette inside block
+        const towerColor = isAlien ? '#b5179e' : '#ff5c93';
+        const ballColor = isAlien ? '#e0aaff' : '#ff99be';
+
+        // Spire
+        ctx.fillStyle = towerColor;
+        ctx.fillRect(cx - 4, y + 8, 8, h * 0.78);
+        // Legs
+        ctx.strokeStyle = towerColor;
+        ctx.lineWidth = 6;
+        ctx.beginPath();
+        ctx.moveTo(cx - 12, y + h * 0.72);
+        ctx.lineTo(cx - w * 0.28, y + h - 8);
+        ctx.moveTo(cx + 12, y + h * 0.72);
+        ctx.lineTo(cx + w * 0.28, y + h - 8);
+        ctx.stroke();
+
+        // Three iconic spheres
+        const spheres = [
+          { r: w * 0.12, sy: y + h * 0.22 },
+          { r: w * 0.2, sy: y + h * 0.44 },
+          { r: w * 0.26, sy: y + h * 0.68 }
+        ];
+        for (const s of spheres) {
+          ctx.fillStyle = ballColor;
+          ctx.beginPath();
+          ctx.arc(cx, s.sy, s.r, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 2;
+          ctx.stroke();
+        }
+
+        if (isAlien) {
+          // Alien UFO dome on top + glowing thruster flames at bottom
+          ctx.fillStyle = '#38ff8c';
+          ctx.beginPath();
+          ctx.ellipse(cx, y + 18, w * 0.24, 12, 0, 0, Math.PI * 2);
+          ctx.fill();
+          // Thruster glow
+          const flame = 10 + Math.sin(t * 24) * 5;
+          ctx.fillStyle = '#38e8ff';
+          ctx.beginPath();
+          ctx.moveTo(cx - 26, y + h - 4);
+          ctx.lineTo(cx - 14, y + h + flame);
+          ctx.lineTo(cx - 2, y + h - 4);
+          ctx.moveTo(cx + 2, y + h - 4);
+          ctx.lineTo(cx + 14, y + h + flame);
+          ctx.lineTo(cx + 26, y + h - 4);
+          ctx.fill();
+        }
+
+        drawLabel(ctx, isAlien ? '外星东方明珠' : '东方明珠', cx, cy, '#ffffff', 13);
+        break;
+      }
+
+      case 'prop_canton_tower': {
+        ctx.fillStyle = '#00b4d8';
+        ctx.strokeStyle = '#90e0ef';
+        ctx.lineWidth = 2;
+        roundRect(ctx, x, y, w, h, 8);
+        ctx.fill();
+        ctx.stroke();
+        // Slim waist cue
+        ctx.strokeStyle = 'rgba(255,255,255,0.65)';
+        ctx.beginPath();
+        ctx.moveTo(x + 2, y + 4);
+        ctx.quadraticCurveTo(cx, cy, x + 2, y + h - 4);
+        ctx.moveTo(x + w - 2, y + 4);
+        ctx.quadraticCurveTo(cx, cy, x + w - 2, y + h - 4);
+        ctx.stroke();
+        drawLabel(ctx, '广州塔', cx, cy, '#ffffff', Math.min(12, w * 0.45));
+        break;
+      }
+
+      case 'prop_fulushou': {
+        ctx.fillStyle = '#d62828';
+        ctx.strokeStyle = '#ffd166';
+        ctx.lineWidth = 2.5;
+        roundRect(ctx, x, y, w, h, 8);
+        ctx.fill();
+        ctx.stroke();
+        // Three mini gold pillars cue
+        ctx.fillStyle = '#ffd166';
+        ctx.fillRect(x + 6, y + 6, (w - 18) / 3, h * 0.32);
+        ctx.fillRect(x + 9 + (w - 18) / 3, y + 4, (w - 18) / 3, h * 0.36);
+        ctx.fillRect(x + 12 + ((w - 18) / 3) * 2, y + 6, (w - 18) / 3, h * 0.32);
+        drawLabel(ctx, opts.label || '福禄寿', cx, cy + 7, '#fff7d6', 12);
+        break;
+      }
+
+      case 'prop_cctv_thruster': {
+        // Iconic tilted twin-leg CCTV "Big Pants" thruster silhouette
+        ctx.fillStyle = '#5c6b73';
+        ctx.strokeStyle = '#90e0ef';
+        ctx.lineWidth = 2;
+        // Left slanted leg
+        ctx.beginPath();
+        ctx.moveTo(x + w * 0.14, y + h);
+        ctx.lineTo(x + w * 0.28, y + h * 0.14);
+        ctx.lineTo(x + w * 0.46, y + h * 0.14);
+        ctx.lineTo(x + w * 0.36, y + h);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        // Right slanted leg
+        ctx.beginPath();
+        ctx.moveTo(x + w * 0.64, y + h);
+        ctx.lineTo(x + w * 0.54, y + h * 0.14);
+        ctx.lineTo(x + w * 0.72, y + h * 0.14);
+        ctx.lineTo(x + w * 0.86, y + h);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        // Top overhang bridge
+        roundRect(ctx, x + w * 0.2, y + 2, w * 0.64, h * 0.28, 4);
+        ctx.fill();
+        ctx.stroke();
+        // Twin blue thruster flames when equipped!
+        if (opts.firing) {
+          const fl = 16 + Math.sin(t * 36) * 7;
+          ctx.fillStyle = '#38e8ff';
+          ctx.beginPath();
+          ctx.moveTo(x + w * 0.16, y + h);
+          ctx.lineTo(x + w * 0.25, y + h + fl);
+          ctx.lineTo(x + w * 0.35, y + h);
+          ctx.moveTo(x + w * 0.65, y + h);
+          ctx.lineTo(x + w * 0.75, y + h + fl);
+          ctx.lineTo(x + w * 0.84, y + h);
+          ctx.fill();
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath();
+          ctx.moveTo(x + w * 0.21, y + h);
+          ctx.lineTo(x + w * 0.25, y + h + fl * 0.6);
+          ctx.lineTo(x + w * 0.3, y + h);
+          ctx.moveTo(x + w * 0.7, y + h);
+          ctx.lineTo(x + w * 0.75, y + h + fl * 0.6);
+          ctx.lineTo(x + w * 0.79, y + h);
+          ctx.fill();
+        }
+        drawLabel(ctx, '大裤衩', cx, y + h * 0.2, '#ffffff', 11);
+        break;
+      }
+
+      case 'prop_guangxi_cannon': {
+        // Distinctive inverted-T landmark silhouette (placeholder block)
+        ctx.fillStyle = '#d8e2ec';
+        ctx.strokeStyle = '#38e8ff';
+        ctx.lineWidth = 2.5;
+        // Central vertical tower
+        roundRect(ctx, cx - w * 0.17, y, w * 0.34, h, 10);
+        ctx.fill();
+        ctx.stroke();
+        // Two side wing domes
+        ctx.beginPath();
+        ctx.arc(cx - w * 0.3, y + h * 0.72, w * 0.2, 0, Math.PI * 2);
+        ctx.arc(cx + w * 0.3, y + h * 0.72, w * 0.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        drawLabel(ctx, '广西神炮', cx, cy + 8, '#0b132b', 11);
+        break;
+      }
+
+      case 'gate_qiuku': {
+        ctx.fillStyle = 'rgba(72, 149, 239, 0.84)';
+        ctx.strokeStyle = '#90e0ef';
+        ctx.lineWidth = 2.5;
+        roundRect(ctx, x, y, w, h, 10);
+        ctx.fill();
+        ctx.stroke();
+        // Pants arch cutout
+        ctx.fillStyle = 'rgba(10, 16, 36, 0.72)';
+        roundRect(ctx, cx - w * 0.2, y + h * 0.45, w * 0.4, h * 0.55, [18, 18, 0, 0]);
+        ctx.fill();
+        drawLabel(ctx, '苏州大秋裤', cx, y + 20, '#ffffff', 12);
+        drawLabel(ctx, '移速+护甲', cx, y + 36, '#ffd166', 10);
+        break;
+      }
+
+      case 'gate_coin': {
+        ctx.fillStyle = 'rgba(244, 162, 97, 0.88)';
+        ctx.strokeStyle = '#ffd166';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(cx, cy, Math.min(w, h) * 0.46, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        // Square coin hole
+        ctx.fillStyle = 'rgba(10, 16, 36, 0.72)';
+        ctx.fillRect(cx - 12, cy - 12, 24, 24);
+        drawLabel(ctx, '沈阳大铜钱', cx, y + 18, '#ffffff', 12);
+        drawLabel(ctx, '火力升级', cx, y + h - 14, '#fff7d6', 10);
+        break;
+      }
+
+      case 'gate_lujiazui': {
+        // Lujiazui Trio Gate: Shanghai Tower (whisk) + SWFC (bottle opener) + Jin Mao (syringe)
+        ctx.fillStyle = 'rgba(22, 138, 173, 0.86)';
+        ctx.strokeStyle = '#72efdd';
+        ctx.lineWidth = 2.5;
+        roundRect(ctx, x, y, w, h, 12);
+        ctx.fill();
+        ctx.stroke();
+
+        // 1. Whisk (twisted tower left)
+        ctx.fillStyle = '#90e0ef';
+        ctx.fillRect(x + 22, y + 18, 22, h - 26);
+        // 2. Bottle Opener (center with trapezoid hole)
+        ctx.fillStyle = '#48bfe3';
+        ctx.fillRect(cx - 14, y + 14, 28, h - 22);
+        ctx.fillStyle = '#0c1226';
+        ctx.fillRect(cx - 7, y + 22, 14, 12);
+        // 3. Syringe (right with needle spire)
+        ctx.fillStyle = '#ade8f4';
+        ctx.fillRect(x + w - 42, y + 26, 20, h - 34);
+        ctx.fillRect(x + w - 34, y + 10, 4, 16);
+
+        drawLabel(ctx, '陆家嘴三件套', cx, y + 26, '#ffffff', 13);
+        drawLabel(ctx, '打蛋·开瓶·扎针', cx, y + h - 16, '#ffd166', 10);
+        break;
+      }
+
+      case 'prop_lujiazui_whisk': {
+        // Spinning Shanghai Tower egg whisk vortex
+        ctx.translate(cx, cy);
+        ctx.rotate(t * 14);
+        ctx.strokeStyle = '#72efdd';
+        ctx.lineWidth = 3;
+        for (let k = 0; k < 4; k++) {
+          ctx.beginPath();
+          ctx.ellipse(0, 0, w * 0.46, h * 0.16, (k * Math.PI) / 4, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        ctx.fillStyle = 'rgba(114, 239, 221, 0.25)';
+        ctx.beginPath();
+        ctx.arc(0, 0, w * 0.45, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.rotate(-t * 14);
+        drawLabel(ctx, '打蛋器', 0, 0, '#ffffff', 12);
+        break;
+      }
+
+      case 'prop_lujiazui_opener': {
+        // Flying SWFC Bottle Opener projectile
+        ctx.fillStyle = '#48bfe3';
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2;
+        roundRect(ctx, x, y, w, h, 6);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#0c1226';
+        ctx.fillRect(cx - w * 0.24, y + 10, w * 0.48, h * 0.22);
+        drawLabel(ctx, '开瓶器', cx, cy + 12, '#ffffff', 11);
+        break;
+      }
+
+      case 'enemy_ufo': {
+        ctx.fillStyle = '#2ec4b6';
+        ctx.strokeStyle = '#9bf6ff';
+        ctx.lineWidth = 2;
+        roundRect(ctx, x, y + h * 0.3, w, h * 0.55, 10);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#caffbf';
+        ctx.beginPath();
+        ctx.arc(cx, y + h * 0.35, w * 0.22, Math.PI, 0);
+        ctx.fill();
+        drawLabel(ctx, 'UFO', cx, cy + 4, '#081c15', 10);
+        break;
+      }
+
+      case 'enemy_drone': {
+        ctx.fillStyle = '#9b5de5';
+        ctx.strokeStyle = '#f15bb5';
+        ctx.lineWidth = 2;
+        roundRect(ctx, x, y, w, h, 10);
+        ctx.fill();
+        ctx.stroke();
+        drawLabel(ctx, '外星章鱼', cx, cy, '#ffffff', 10);
+        break;
+      }
+
+      case 'bullet_snowball': {
+        ctx.fillStyle = '#ffffff';
+        ctx.strokeStyle = '#a8dadc';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(cx, cy, Math.min(w, h) * 0.48, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        break;
+      }
+
+      case 'bullet_peach': {
+        // Plump pink peach with green leaf
+        ctx.fillStyle = '#ff8fab';
+        ctx.strokeStyle = '#ff4d6d';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(cx, cy + 2, Math.min(w, h) * 0.44, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#ffb3c6';
+        ctx.beginPath();
+        ctx.arc(cx - 3, cy - 1, Math.min(w, h) * 0.16, 0, Math.PI * 2);
+        ctx.fill();
+        // Green leaf
+        ctx.fillStyle = '#52b788';
+        ctx.beginPath();
+        ctx.ellipse(cx + 5, cy - h * 0.32, 6, 3, -0.5, 0, Math.PI * 2);
+        ctx.fill();
+        break;
+      }
+
+      case 'ending_princess_carry': {
+        // Snowman with cape carrying horizontal Oriental Pearl block
+        drawPlaceholder(ctx, 'player_snowman', cx - 26, cy - 14, 52, 66, { time: t, cape: true });
+        ctx.save();
+        ctx.translate(cx, cy - 6);
+        ctx.rotate(-0.08);
+        drawPlaceholder(ctx, 'boss_pearl_clean', -86, -24, 172, 48, { time: t });
+        ctx.restore();
+        drawLabel(ctx, '公主抱！', cx, y - 6, '#ffd166', 12);
+        break;
+      }
+
+      case 'bg_zhengzhou': {
+        // Warm sunset Zhengzhou city skyline placeholder (Big Corn + Erqi Tower)
+        const grad = ctx.createLinearGradient(0, y, 0, y + h);
+        grad.addColorStop(0, '#ff9f68');
+        grad.addColorStop(0.55, '#ffd166');
+        grad.addColorStop(1, '#3d348b');
+        ctx.fillStyle = grad;
+        ctx.fillRect(x, y, w, h);
+
+        const groundY = y + h - 54;
+        // Ground strip
+        ctx.fillStyle = '#24204a';
+        ctx.fillRect(x, groundY, w, 54);
+
+        // Background city blocks
+        ctx.fillStyle = '#38306e';
+        const blocks = [
+          [12, 85, 38], [56, 120, 44], [108, 70, 34], [295, 110, 42], [344, 140, 46], [398, 90, 40]
+        ];
+        for (const [bx, bh, bw] of blocks) {
+          ctx.fillRect(x + bx, groundY - bh, bw, bh);
+        }
+
+        // Iconic Zhengzhou "Big Corn" (千玺广场) on the left
+        ctx.fillStyle = '#f4a261';
+        ctx.strokeStyle = '#fff3b0';
+        ctx.lineWidth = 2;
+        roundRect(ctx, x + 52, groundY - 195, 42, 195, [20, 20, 0, 0]);
+        ctx.fill();
+        ctx.stroke();
+        // Horizontal corn ribs
+        ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+        for (let ry = groundY - 175; ry < groundY - 10; ry += 14) {
+          ctx.beginPath();
+          ctx.moveTo(x + 54, ry);
+          ctx.lineTo(x + 92, ry);
+          ctx.stroke();
+        }
+        drawLabel(ctx, '大玉米', x + 73, groundY - 96, '#ffffff', 11);
+
+        // Iconic Zhengzhou Erqi Tower (二七纪念塔) on the right
+        ctx.fillStyle = '#d62828';
+        ctx.fillRect(x + 336, groundY - 135, 36, 135);
+        ctx.fillStyle = '#2a9d8f';
+        for (let ty = groundY - 135; ty < groundY - 25; ty += 26) {
+          ctx.beginPath();
+          ctx.moveTo(x + 328, ty + 10);
+          ctx.lineTo(x + 354, ty - 4);
+          ctx.lineTo(x + 380, ty + 10);
+          ctx.closePath();
+          ctx.fill();
+        }
+        drawLabel(ctx, '二七塔', x + 354, groundY - 62, '#fff7d6', 11);
+
+        // Highway/City sign at bottom-left
+        ctx.fillStyle = '#1b6ca8';
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2;
+        roundRect(ctx, x + 16, groundY + 10, 114, 30, 5);
+        ctx.fill();
+        ctx.stroke();
+        drawLabel(ctx, '郑州市 · 欢迎您', x + 73, groundY + 25, '#ffffff', 11);
+        break;
+      }
+
+      case 'bg_shanghai': {
+        // Warm glowing Shanghai Lujiazui skyline with welcoming Lujiazui Trio!
+        const grad = ctx.createLinearGradient(0, y, 0, y + h);
+        grad.addColorStop(0, '#132a5e');
+        grad.addColorStop(0.55, '#2b4c8c');
+        grad.addColorStop(1, '#1d3557');
+        ctx.fillStyle = grad;
+        ctx.fillRect(x, y, w, h);
+
+        const groundY = y + h - 58;
+        // Huangpu River shimmer
+        ctx.fillStyle = '#144272';
+        ctx.fillRect(x, groundY, w, 58);
+        ctx.fillStyle = 'rgba(56, 232, 255, 0.28)';
+        ctx.fillRect(x, groundY + 14, w, 4);
+        ctx.fillRect(x, groundY + 30, w, 3);
+
+        // Shanghai Center (打蛋器) left
+        ctx.fillStyle = '#48bfe3';
+        ctx.strokeStyle = '#caf0f8';
+        ctx.lineWidth = 2;
+        roundRect(ctx, x + 36, groundY - 220, 40, 220, [14, 14, 0, 0]);
+        ctx.fill();
+        ctx.stroke();
+        drawLabel(ctx, '打蛋器', x + 56, groundY - 110, '#ffffff', 11);
+
+        // SWFC (开瓶器) right-mid
+        ctx.fillStyle = '#5390d9';
+        ctx.fillRect(x + 312, groundY - 200, 42, 200);
+        ctx.fillStyle = '#132a5e';
+        ctx.fillRect(x + 322, groundY - 186, 22, 22);
+        drawLabel(ctx, '开瓶器', x + 333, groundY - 96, '#ffffff', 11);
+
+        // Jin Mao (注射器) far right
+        ctx.fillStyle = '#72efdd';
+        ctx.fillRect(x + 372, groundY - 165, 34, 165);
+        ctx.fillRect(x + 387, groundY - 192, 4, 27);
+        drawLabel(ctx, '注射器', x + 389, groundY - 78, '#0b132b', 10);
+
+        // Sign at bottom-left
+        ctx.fillStyle = '#d62828';
+        ctx.strokeStyle = '#ffd166';
+        ctx.lineWidth = 2;
+        roundRect(ctx, x + 16, groundY + 12, 124, 30, 5);
+        ctx.fill();
+        ctx.stroke();
+        drawLabel(ctx, '上海 · 陆家嘴', x + 78, groundY + 27, '#ffffff', 11);
+        break;
+      }
+
+      default: {
+        ctx.fillStyle = '#6c757d';
+        roundRect(ctx, x, y, w, h, 8);
+        ctx.fill();
+        drawLabel(ctx, id, cx, cy, '#ffffff', 11);
+      }
+    }
+    ctx.restore();
+  }
+
+  function drawSprite(ctx, id, x, y, w, h, opts = {}) {
+    if (hasImage(id)) {
+      ctx.drawImage(images[id], x, y, w, h);
+    } else {
+      drawPlaceholder(ctx, id, x, y, w, h, opts);
+    }
+  }
+
+  global.SpriteBank = {
+    preloadSprites,
+    hasImage,
+    drawSprite,
+    drawLabel
+  };
+})(window);

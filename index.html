@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>雪王大战上海滩</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="app">
+    <div id="stage-wrap">
+      <canvas id="game" width="450" height="800"></canvas>
+
+      <!-- Top-right quick utility bar -->
+      <div id="top-tools">
+        <button id="btn-tilt" class="tool-btn" type="button" title="倾斜操控开关（手机重力感应）">📱</button>
+        <button id="btn-mute" class="tool-btn" type="button" title="音效开关">🔊</button>
+        <button id="btn-debug-toggle" class="tool-btn" type="button" title="原型测试快捷栏">🛠️</button>
+      </div>
+
+      <!-- Optional prototype test bar (toggleable, for quick mechanic testing) -->
+      <div id="debug-bar" class="hidden">
+        <button data-debug="canton" type="button">刷广州塔</button>
+        <button data-debug="gates2" type="button">陆家嘴vs福禄寿门</button>
+        <button data-debug="cctv" type="button">刷大裤衩</button>
+        <button data-debug="ult" type="button">满大招</button>
+        <button data-debug="boss" type="button">跳Boss</button>
+        <button data-debug="win_sh" type="button">上海结局</button>
+        <button data-debug="win_zz" type="button">隐藏:郑州结局</button>
+      </div>
+
+      <!-- Touch / Click action buttons during play -->
+      <div id="action-pads" class="hidden">
+        <button id="btn-swing" class="action-btn swing hidden" type="button">
+          <span class="action-icon">🗼</span>
+          <span id="label-swing" class="action-label">挥棒</span>
+        </button>
+        <button id="btn-ult" class="action-btn ult" type="button" disabled>
+          <span class="action-icon">🚀</span>
+          <span id="label-ult" class="action-label">发射神炮</span>
+          <span id="ult-pct" class="ult-pct">0%</span>
+        </button>
+      </div>
+
+      <!-- Skip button during intro -->
+      <button id="btn-skip" class="skip-btn hidden" type="button">跳过 &gt;&gt;</button>
+
+      <!-- Title Overlay -->
+      <div id="overlay-title" class="overlay">
+        <div class="card title-card">
+          <div class="badge">9:16 竖屏空战 · 原型 v0.1</div>
+          <h1 id="text-title">雪王大战上海滩</h1>
+          <p id="text-subtitle" class="subtitle">冰雪王超人紧急出动：从外星人手里救回东方明珠！</p>
+          <div class="hero-preview">
+            <div class="mini-tag snowman">👑 冰雪王超人</div>
+            <div class="mini-vs">VS</div>
+            <div class="mini-tag pearl">🛸 外星改造东方明珠</div>
+          </div>
+          <button id="btn-start" class="primary-btn" type="button">披上披风，出发！</button>
+          <div class="tips">
+            <p id="text-tip-mobile">单指滑动走位 · 自动扔雪球 · 右下角放大招</p>
+            <p id="text-tip-pc">方向键/WASD移动 · 空格挥棒弹反 · K键放神炮</p>
+          </div>
+          <p id="copy-source-note" class="copy-note"></p>
+        </div>
+      </div>
+
+      <!-- End Overlay (Victory / Lose) -->
+      <div id="overlay-end" class="overlay hidden">
+        <div class="card end-card">
+          <div id="end-badge" class="badge">营救简报</div>
+          <h2 id="end-title">可喜可贺！冰雪王超人拯救了郑州东方明珠电视塔！</h2>
+          <p id="end-sub" class="subtitle"></p>
+          <div id="end-stats" class="stats-grid"></div>
+          <p id="end-thanks" class="thanks"></p>
+          <button id="btn-retry" class="primary-btn" type="button">再救一次东方明珠</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="src/copy.js"></script>
+  <script src="src/sprites.js"></script>
+  <script src="src/audio.js"></script>
+  <script src="src/game.js"></script>
+</body>
+</html>

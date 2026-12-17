@@ -1,0 +1,390 @@
+(function (global) {
+  let ctx = null;
+  let muted = false;
+
+  const NOTE_FREQ = (midi) => 440 * Math.pow(2, (midi - 69) / 12);
+
+  // --- Track 1: Oh! Susanna (Stephen Foster, 1848, Public Domain) — 64 beats ---
+  const SUSANNA_MELODY = [
+    [72, 0.5], [74, 0.5],
+    [76, 1], [79, 1], [79, 1.5], [81, 0.5],
+    [79, 1], [76, 1], [72, 1.5], [74, 0.5],
+    [76, 1], [76, 1], [74, 1], [72, 1],
+    [74, 3], [72, 0.5], [74, 0.5],
+
+    [76, 1], [79, 1], [79, 1.5], [81, 0.5],
+    [79, 1], [76, 1], [72, 1.5], [74, 0.5],
+    [76, 1], [76, 1], [74, 1], [74, 1],
+    [72, 3], [null, 1],
+
+    [77, 2], [77, 2],
+    [81, 1], [81, 2], [81, 1],
+    [79, 1], [79, 1], [76, 1], [72, 1],
+    [74, 3], [72, 0.5], [74, 0.5],
+
+    [76, 1], [79, 1], [79, 1.5], [81, 0.5],
+    [79, 1], [76, 1], [72, 1.5], [74, 0.5],
+    [76, 1], [76, 1], [74, 1], [74, 1],
+    [72, 3]
+  ];
+
+  const SUSANNA_CHORDS = [
+    [48, 60, 64], [48, 60, 64], [48, 60, 64], [43, 59, 62],
+    [48, 60, 64], [48, 60, 64], [43, 59, 62], [48, 60, 64],
+    [41, 57, 60], [41, 57, 60], [48, 60, 64], [43, 59, 62],
+    [48, 60, 64], [48, 60, 64], [43, 59, 62], [48, 60, 64]
+  ];
+
+  // --- Track 2: Ye Shanghai (夜上海) — 1940s Shanghai lounge jazz synth, 32 beats ---
+  // Key of C major / A minor jazz feel, 108 BPM, instrumental only
+  const YESHANGHAI_MELODY = [
+    // "夜 上 海——" (E5 G5 A5---)
+    [76, 0.5], [79, 0.5], [81, 2.5], [null, 0.5],
+    // "夜 上 海——" (E5 G5 A5---)
+    [76, 0.5], [79, 0.5], [81, 2.5], [null, 0.5],
+    // "你 是 个 不 夜 城——" (C6 A5 G5 E5 D5 E5---)
+    [84, 1], [81, 0.5], [79, 0.5], [76, 1], [74, 1],
+    [76, 3.0], [null, 1.0],
+    // "华 灯 起， 车 声 响，" (A5 G5 E5-- G5 E5 D5--)
+    [81, 0.5], [79, 0.5], [76, 2.0], [79, 0.5], [76, 0.5],
+    [74, 2.0], [76, 0.5], [74, 0.5], [72, 1.0],
+    // "歌 舞 升 平——" (A4---)
+    [69, 3.0], [null, 1.0],
+    // Jazz turnaround fill back to top
+    [72, 1.0], [74, 1.0], [76, 1.0], [74, 1.0]
+  ];
+
+  const YESHANGHAI_CHORDS = [
+    // 8 bars (32 beats): Am7, Am7, C6, E7, Am7, Dm7, Am7, G7
+    [45, 60, 64], [45, 60, 64], [48, 64, 67], [40, 56, 62],
+    [45, 60, 64], [50, 60, 65], [45, 60, 64], [43, 59, 65]
+  ];
+
+  // Optional custom MP3 drop-in support (assets/audio/ye_shanghai.mp3 & oh_susanna.mp3)
+  const customAudio = {
+    yeshanghai: { el: null, ready: false },
+    susanna: { el: null, ready: false }
+  };
+
+  function probeCustomTrack(name, path) {
+    try {
+      const el = new Audio();
+      el.loop = true;
+      el.volume = 0.5;
+      el.addEventListener('canplaythrough', () => {
+        customAudio[name].ready = true;
+      });
+      el.src = path;
+      customAudio[name].el = el;
+    } catch (_e) {
+      // Ignore audio probe failures; synth fallback handles everything
+    }
+  }
+  probeCustomTrack('yeshanghai', './assets/audio/ye_shanghai.mp3');
+  probeCustomTrack('susanna', './assets/audio/oh_susanna.mp3');
+
+  const bgm = {
+    playing: false,
+    track: 'susanna', // 'yeshanghai' | 'susanna'
+    tempoMult: 1.0,
+    melodyIdx: 0,
+    nextMelodyTime: 0,
+    beatIdx: 0,
+    nextBeatTime: 0,
+    timerId: null
+  };
+
+  function ensureCtx() {
+    if (muted) return null;
+    if (!ctx) {
+      const AudioCtx = global.AudioContext || global.webkitAudioContext;
+      if (!AudioCtx) return null;
+      ctx = new AudioCtx();
+    }
+    if (ctx.state === 'suspended') {
+      ctx.resume().catch(() => {});
+    }
+    return ctx;
+  }
+
+  function tone(freqStart, freqEnd, duration, type = 'sine', gainVal = 0.08, delay = 0) {
+    const c = ensureCtx();
+    if (!c) return;
+    const now = c.currentTime + delay;
+    const osc = c.createOscillator();
+    const gain = c.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freqStart, now);
+    if (freqEnd !== freqStart) {
+      osc.frequency.exponentialRampToValueAtTime(Math.max(20, freqEnd), now + duration);
+    }
+    gain.gain.setValueAtTime(gainVal, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+    osc.connect(gain);
+    gain.connect(c.destination);
+    osc.start(now);
+    osc.stop(now + duration + 0.01);
+  }
+
+  function scheduleAt(time, freq, duration, type, peakGain) {
+    if (!ctx || muted) return;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, time);
+
+    gain.gain.setValueAtTime(0.0001, time);
+    gain.gain.linearRampToValueAtTime(peakGain, time + 0.016);
+    gain.gain.exponentialRampToValueAtTime(0.0001, time + Math.max(0.05, duration));
+
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(time);
+    osc.stop(time + duration + 0.02);
+  }
+
+  function stopAllCustomAudio() {
+    for (const key of Object.keys(customAudio)) {
+      const el = customAudio[key].el;
+      if (el && !el.paused) {
+        el.pause();
+        el.currentTime = 0;
+      }
+    }
+  }
+
+  function bgmTick() {
+    if (!bgm.playing || muted || !ctx) return;
+    const isJazz = bgm.track === 'yeshanghai';
+    const baseBpm = isJazz ? 108 : 152;
+    const melody = isJazz ? YESHANGHAI_MELODY : SUSANNA_MELODY;
+    const chords = isJazz ? YESHANGHAI_CHORDS : SUSANNA_CHORDS;
+    const beatSec = 60 / (baseBpm * (isJazz ? 1.0 : bgm.tempoMult));
+    const lookahead = 0.22;
+
+    if (bgm.nextMelodyTime < ctx.currentTime - 0.5) {
+      bgm.melodyIdx = 0;
+      bgm.beatIdx = 0;
+      bgm.nextMelodyTime = ctx.currentTime + 0.05;
+      bgm.nextBeatTime = ctx.currentTime + 0.05 + (isJazz ? 0 : beatSec);
+    }
+
+    while (bgm.nextMelodyTime < ctx.currentTime + lookahead) {
+      const [midi, beats] = melody[bgm.melodyIdx];
+      const dur = beats * beatSec;
+      if (midi !== null) {
+        if (isJazz) {
+          // Warm vintage Shanghai gramophone / lounge sax-piano synth
+          scheduleAt(bgm.nextMelodyTime, NOTE_FREQ(midi), dur * 0.92, 'sine', 0.085);
+          scheduleAt(bgm.nextMelodyTime, NOTE_FREQ(midi), dur * 0.85, 'triangle', 0.032);
+        } else {
+          // Bouncy 8-bit chiptune Oh! Susanna lead
+          scheduleAt(bgm.nextMelodyTime, NOTE_FREQ(midi), dur * 0.84, 'triangle', 0.068);
+          scheduleAt(bgm.nextMelodyTime, NOTE_FREQ(midi), dur * 0.55, 'square', 0.022);
+        }
+      }
+      bgm.nextMelodyTime += dur;
+      bgm.melodyIdx = (bgm.melodyIdx + 1) % melody.length;
+    }
+
+    while (bgm.nextBeatTime < ctx.currentTime + lookahead) {
+      const barIdx = Math.floor(bgm.beatIdx / 4) % chords.length;
+      const beatInBar = bgm.beatIdx % 4;
+      const [rootMidi, c1, c2] = chords[barIdx];
+
+      if (isJazz) {
+        // Soft walking jazz bass + gentle off-beat lounge chord
+        if (beatInBar === 0) {
+          scheduleAt(bgm.nextBeatTime, NOTE_FREQ(rootMidi), beatSec * 0.85, 'sine', 0.06);
+        } else if (beatInBar === 2) {
+          scheduleAt(bgm.nextBeatTime, NOTE_FREQ(rootMidi + 7), beatSec * 0.85, 'sine', 0.05);
+        } else {
+          scheduleAt(bgm.nextBeatTime, NOTE_FREQ(c1), beatSec * 0.45, 'triangle', 0.022);
+          scheduleAt(bgm.nextBeatTime, NOTE_FREQ(c2), beatSec * 0.45, 'triangle', 0.02);
+        }
+      } else {
+        if (beatInBar === 0) {
+          scheduleAt(bgm.nextBeatTime, NOTE_FREQ(rootMidi), beatSec * 0.72, 'triangle', 0.055);
+        } else if (beatInBar === 2) {
+          scheduleAt(bgm.nextBeatTime, NOTE_FREQ(rootMidi + 7), beatSec * 0.72, 'triangle', 0.048);
+        } else {
+          scheduleAt(bgm.nextBeatTime, NOTE_FREQ(c1), beatSec * 0.35, 'triangle', 0.025);
+          scheduleAt(bgm.nextBeatTime, NOTE_FREQ(c2), beatSec * 0.35, 'triangle', 0.022);
+        }
+      }
+
+      bgm.nextBeatTime += beatSec;
+      bgm.beatIdx = (bgm.beatIdx + 1) % (chords.length * 4);
+    }
+  }
+
+  const SoundFX = {
+    unlock() {
+      ensureCtx();
+    },
+
+    startBgm(track = 'susanna') {
+      const switching = bgm.track !== track;
+      bgm.track = track;
+      bgm.playing = true;
+
+      if (muted) {
+        stopAllCustomAudio();
+        return;
+      }
+
+      // If user dropped a real MP3 for this track, play it!
+      const custom = customAudio[track];
+      if (custom && custom.ready && custom.el) {
+        if (bgm.timerId) {
+          clearInterval(bgm.timerId);
+          bgm.timerId = null;
+        }
+        if (switching || custom.el.paused) {
+          stopAllCustomAudio();
+          custom.el.currentTime = 0;
+          custom.el.play().catch(() => {});
+        }
+        return;
+      }
+
+      stopAllCustomAudio();
+      const c = ensureCtx();
+      if (!c) return;
+      if (bgm.timerId && !switching) return;
+      if (bgm.timerId) {
+        clearInterval(bgm.timerId);
+        bgm.timerId = null;
+      }
+
+      const isJazz = track === 'yeshanghai';
+      const beatSec = 60 / ((isJazz ? 108 : 152) * (isJazz ? 1.0 : bgm.tempoMult));
+      bgm.melodyIdx = 0;
+      bgm.beatIdx = 0;
+      bgm.nextMelodyTime = c.currentTime + 0.05;
+      bgm.nextBeatTime = c.currentTime + 0.05 + (isJazz ? 0 : beatSec);
+      bgm.timerId = setInterval(bgmTick, 60);
+      bgmTick();
+    },
+
+    stopBgm() {
+      bgm.playing = false;
+      stopAllCustomAudio();
+      if (bgm.timerId) {
+        clearInterval(bgm.timerId);
+        bgm.timerId = null;
+      }
+    },
+
+    setBgmTempo(mult) {
+      bgm.tempoMult = mult || 1.0;
+    },
+
+    setMuted(flag) {
+      muted = !!flag;
+      if (muted) {
+        stopAllCustomAudio();
+        if (bgm.timerId) {
+          clearInterval(bgm.timerId);
+          bgm.timerId = null;
+        }
+      } else if (bgm.playing) {
+        this.startBgm(bgm.track);
+      }
+    },
+
+    isMuted() {
+      return muted;
+    },
+
+    snowball() {
+      tone(540, 760, 0.055, 'triangle', 0.036);
+    },
+
+    peach() {
+      tone(680, 980, 0.075, 'sine', 0.05);
+    },
+
+    swing() {
+      tone(320, 140, 0.12, 'sawtooth', 0.055);
+    },
+
+    homerun() {
+      tone(1100, 2200, 0.09, 'triangle', 0.14, 0);
+      tone(880, 1760, 0.22, 'sine', 0.11, 0.04);
+    },
+
+    fulushou() {
+      const notes = [523, 587, 659, 784, 880, 1046];
+      notes.forEach((n, i) => tone(n, n, 0.11, 'square', 0.045, i * 0.065));
+    },
+
+    gate() {
+      tone(440, 660, 0.1, 'triangle', 0.075, 0);
+      tone(660, 990, 0.14, 'triangle', 0.085, 0.08);
+    },
+
+    thruster() {
+      tone(120, 520, 0.28, 'sawtooth', 0.09, 0);
+      tone(240, 880, 0.35, 'triangle', 0.08, 0.06);
+    },
+
+    lujiazui() {
+      tone(300, 920, 0.08, 'sine', 0.12, 0);
+      tone(587, 1175, 0.16, 'triangle', 0.09, 0.09);
+      tone(880, 1320, 0.22, 'triangle', 0.08, 0.2);
+    },
+
+    comicPop() {
+      tone(180, 420, 0.08, 'triangle', 0.1, 0);
+    },
+
+    cameraShutter() {
+      tone(1600, 400, 0.045, 'square', 0.07, 0);
+      tone(2200, 900, 0.04, 'triangle', 0.06, 0.055);
+    },
+
+    alienAbduct() {
+      tone(260, 740, 0.28, 'sine', 0.08, 0);
+      tone(740, 320, 0.28, 'sine', 0.07, 0.24);
+      tone(320, 880, 0.3, 'sawtooth', 0.05, 0.46);
+    },
+
+    capeWhoosh() {
+      tone(190, 620, 0.22, 'sawtooth', 0.08, 0);
+      tone(523, 1046, 0.26, 'triangle', 0.09, 0.12);
+    },
+
+    cannonCharge() {
+      tone(140, 920, 0.95, 'sawtooth', 0.065);
+      tone(220, 1200, 0.95, 'triangle', 0.045);
+    },
+
+    cannonFire() {
+      tone(180, 55, 0.9, 'sawtooth', 0.13, 0);
+      tone(480, 120, 1.4, 'square', 0.08, 0.05);
+      tone(95, 42, 1.9, 'triangle', 0.12, 0.1);
+    },
+
+    hit() {
+      tone(210, 75, 0.18, 'sawtooth', 0.095);
+    },
+
+    enemyPop() {
+      tone(380, 130, 0.1, 'square', 0.045);
+    },
+
+    bossPhase() {
+      tone(160, 48, 0.42, 'sawtooth', 0.12, 0);
+      tone(300, 90, 0.35, 'square', 0.08, 0.08);
+    },
+
+    victory() {
+      const notes = [523, 659, 784, 1046, 784, 1046];
+      const times = [0, 0.1, 0.2, 0.32, 0.48, 0.6];
+      notes.forEach((n, i) => tone(n, n, 0.18, 'triangle', 0.085, times[i]));
+    }
+  };
+
+  global.SoundFX = SoundFX;
+})(window);
