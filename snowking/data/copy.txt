@@ -19,22 +19,22 @@ ui_skip = 跳过 >>
 
 # --- 2. 开场美漫四格分镜（BGM：夜上海；点击画面切下一格） ---
 comic_1_cap = 上海 · 外滩之夜
-comic_1_say = 夜上海，夜上海，你是个不夜城……华灯起，车声响，歌舞升平。
+comic_1_say = 夜上海，夜上海，你是个不夜城……
 
-comic_2_say = 俺姓王，冰雪聪明一超人，大伙都叫俺冰雪王超人！俺来瞅瞅这东方明珠电视塔。
-comic_2_sfx = 真美哩
+comic_2_say = 俺姓王，冰雪聪明一超人，大伙都叫俺冰雪王超人！
+comic_2_sfx = 俺瞅这亮闪闪的东方明珠真美哩
 
-comic_3_say = 来，给这大铁塔拍张照发朋友圈！
+comic_3_say = 拍张照发朋友圈！
 comic_3_sfx = 咔嚓! CLICK!
 
 comic_4_cap = 突发事件!!
-comic_4_say = 弄啥嘞？！不好啦，东方明珠叫外星人抓走啦！
+comic_4_say = What R U 弄啥咧!!!
 comic_4_sfx = ZAP!! 嗖—!
 
 comic_tap_hint = 点击画面或右下角按钮切下一格
 
 # --- 2.5 外滩起飞小动画（紧接四格漫画后，无缝切入开战） ---
-intro_launch_2 = 外星人：“这根发光的巨型棒棒糖归我们了！”
+intro_launch_2 = 外星人：“这根亮闪闪滴大糖葫芦俺外星人拾走了！”
 intro_launch_3 = 冰雪王超人：“站住！看俺把塔给恁抢回来！”
 
 # --- 3. 全国各地标支援横幅 ---
@@ -79,13 +79,14 @@ dm_intro_6 = wwwwww
 dm_intro_7 = 红披风一披直接起飞！！
 
 # 4.15 刚起飞弹幕（外滩起飞瞬间）
-dm_launch_1 = 河南人起飞
+dm_launch_1 = 不好啦，东方明珠被外星人抓走啦
 dm_launch_2 = 河南人真的会飞！
 dm_launch_3 = 飞翔的河南人！
 dm_launch_4 = 超天酱：升天！
 dm_launch_5 = 冰雪王超人冲啊！！
 dm_launch_6 = 哈哈哈哈哈哈
 dm_launch_7 = wwwwww
+dm_launch_8 = 师傅被妖怪抓走啦
 
 # 4.2 获得广州塔弹幕
 dm_canton_1 = 获得神器广州塔！

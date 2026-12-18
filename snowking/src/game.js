@@ -1795,7 +1795,7 @@
       ctx.fillRect(x + 210, y + h - 11, 150, 3);
       drawComicCaption(x + 8, y + 8, C.get('comic_1_cap'));
       // Vintage narration box at bottom-left (no Snowman!)
-      drawComicBubble(x + 12, y + h - 62, 232, C.get('comic_1_say'), null, 'down', true);
+      drawComicBubble(x + 12, y + h - 52, 224, C.get('comic_1_say'), null, 'down', true);
     });
 
     // --- Panel 2: 冰雪王超人登场河南话自我介绍（顺延） ---
@@ -1807,8 +1807,13 @@
       ctx.fillRect(x, y + h - 26, w, 26);
       S.drawSprite(ctx, 'boss_pearl_clean', x + w - 76, y + 26, 62, 130, { time: t });
       S.drawSprite(ctx, 'player_snowman', x + 22, y + h - 106, 66, 86, { time: t, cape: false });
-      drawComicBubble(x + 98, y + 12, 232, C.get('comic_2_say'), x + 100, 'left');
-      drawComicStarburst(x + w - 48, y + h - 30, 42, 26, C.get('comic_2_sfx'));
+      drawComicBubble(x + 98, y + 10, 232, C.get('comic_2_say'), x + 100, 'left');
+      const sfx2 = C.get('comic_2_sfx');
+      if (sfx2.length <= 6) {
+        drawComicStarburst(x + w - 48, y + h - 30, 42, 26, sfx2);
+      } else {
+        drawComicBubble(x + 102, y + 86, 224, sfx2, x + 104, 'left', true);
+      }
     });
 
     // --- Panel 3: 冰雪王超人给东方明珠拍照（顺延） ---
@@ -1835,7 +1840,7 @@
       ctx.closePath();
       ctx.fill();
 
-      drawComicBubble(x + 12, y + 10, 290, C.get('comic_3_say'), x + 62, 'down');
+      drawComicBubble(x + 18, y + 16, 156, C.get('comic_3_say'), x + 62, 'down');
       drawComicStarburst(x + 168, y + h - 42, 54, 34, C.get('comic_3_sfx'), '#ffffff', '#111111');
     });
 
