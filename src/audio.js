@@ -97,8 +97,8 @@
       customAudio[name].failed = true;
     }
   }
-  probeCustomTrack('yeshanghai', './assets/audio/ye_shanghai.mp3');
-  probeCustomTrack('susanna', './assets/audio/oh_susanna.mp3');
+  probeCustomTrack('yeshanghai', './assets/audio/ye_shanghai.mp3?v=20261217b');
+  probeCustomTrack('susanna', './assets/audio/oh_susanna.mp3?v=20261217b');
 
   const bgm = {
     playing: false,
@@ -165,7 +165,9 @@
       const el = customAudio[key].el;
       if (el && !el.paused) {
         el.pause();
-        el.currentTime = 0;
+        if (el.readyState >= 1) {
+          try { el.currentTime = 0; } catch (_e) {}
+        }
       }
     }
   }
@@ -281,7 +283,9 @@
         }
         if (switching || custom.el.paused || opts.restart) {
           stopAllCustomAudio();
-          custom.el.currentTime = 0;
+          if (custom.el.readyState >= 1) {
+            try { custom.el.currentTime = 0; } catch (_e) {}
+          }
           const playPromise = custom.el.play();
           if (playPromise && typeof playPromise.catch === 'function') {
             playPromise.catch(() => {
