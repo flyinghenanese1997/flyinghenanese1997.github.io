@@ -1,6 +1,10 @@
 (function (global) {
   let ctx = null;
+  let masterOut = null;
+  let towerNoiseBuf = null;
   let muted = false;
+  let pausedByVisibility = false;
+  const lastSfxMs = {};
 
   const NOTE_FREQ = (midi) => 440 * Math.pow(2, (midi - 69) / 12);
 
@@ -60,17 +64,18 @@
     [45, 60, 64], [50, 60, 65], [45, 60, 64], [43, 59, 65]
   ];
 
-  // Optional custom MP3 drop-in support (assets/audio/ye_shanghai.mp3 & oh_susanna.mp3)
+  // Optional custom MP3 drop-in support (assets/audio/ye_shanghai.mp3; set susanna.available=true if oh_susanna.mp3 is added)
   const customAudio = {
-    yeshanghai: { el: null, ready: false, failed: false, preferFile: true, loop: false, volume: 0.78 },
-    susanna: { el: null, ready: false, failed: false, preferFile: false, loop: true, volume: 0.5 }
+    yeshanghai: { el: null, ready: false, failed: false, available: true, preferFile: true, loop: false, volume: 0.78 },
+    susanna: { el: null, ready: false, failed: false, available: false, preferFile: false, loop: true, volume: 0.5 }
   };
 
   let onBgmEnded = null;
 
   function probeCustomTrack(name, path) {
+    const cfg = customAudio[name];
+    if (!cfg || !cfg.available) return;
     try {
-      const cfg = customAudio[name];
       const el = new Audio();
       el.preload = 'auto';
       el.loop = cfg.loop;
@@ -83,6 +88,9 @@
       });
       el.addEventListener('error', () => {
         cfg.failed = true;
+        if (bgm.playing && bgm.track === name && !muted && !bgm.timerId) {
+          startSynthBgm(name, true);
+        }
       });
       el.addEventListener('ended', () => {
         if (bgm.playing && bgm.track === name && typeof onBgmEnded === 'function') {
@@ -94,11 +102,12 @@
       el.src = path;
       cfg.el = el;
     } catch (_e) {
-      customAudio[name].failed = true;
+      cfg.failed = true;
     }
   }
-  probeCustomTrack('yeshanghai', './assets/audio/ye_shanghai.mp3?v=20261217c');
-  probeCustomTrack('susanna', './assets/audio/oh_susanna.mp3?v=20261217c');
+  const AUDIO_VER = global.APP_VERSION || '20261218d';
+  probeCustomTrack('yeshanghai', `./assets/audio/ye_shanghai.mp3?v=${AUDIO_VER}`);
+  probeCustomTrack('susanna', `./assets/audio/oh_susanna.mp3?v=${AUDIO_VER}`);
 
   const bgm = {
     playing: false,
@@ -117,6 +126,23 @@
       const AudioCtx = global.AudioContext || global.webkitAudioContext;
       if (!AudioCtx) return null;
       ctx = new AudioCtx();
+      // Route all Web Audio output through a soft limiter to avoid speaker clipping
+      const gain = ctx.createGain();
+      gain.gain.value = 0.85;
+      if (typeof ctx.createDynamicsCompressor === 'function') {
+        const comp = ctx.createDynamicsCompressor();
+        comp.threshold.value = -10;
+        comp.knee.value = 12;
+        comp.ratio.value = 8;
+        comp.attack.value = 0.004;
+        comp.release.value = 0.12;
+        gain.connect(comp);
+        comp.connect(ctx.destination);
+      } else {
+        gain.connect(ctx.destination);
+      }
+      masterOut = gain;
+      towerNoiseBuf = null;
     }
     if (ctx.state === 'suspended') {
       ctx.resume().catch(() => {});
@@ -124,9 +150,17 @@
     return ctx;
   }
 
+  function throttleSfx(key, minMs) {
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const prev = lastSfxMs[key] || 0;
+    if (now - prev < minMs) return false;
+    lastSfxMs[key] = now;
+    return true;
+  }
+
   function tone(freqStart, freqEnd, duration, type = 'sine', gainVal = 0.08, delay = 0) {
     const c = ensureCtx();
-    if (!c) return;
+    if (!c || !masterOut) return;
     const now = c.currentTime + delay;
     const osc = c.createOscillator();
     const gain = c.createGain();
@@ -138,13 +172,13 @@
     gain.gain.setValueAtTime(gainVal, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
     osc.connect(gain);
-    gain.connect(c.destination);
+    gain.connect(masterOut);
     osc.start(now);
     osc.stop(now + duration + 0.01);
   }
 
   function scheduleAt(time, freq, duration, type, peakGain) {
-    if (!ctx || muted) return;
+    if (!ctx || !masterOut || muted) return;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = type;
@@ -155,19 +189,20 @@
     gain.gain.exponentialRampToValueAtTime(0.0001, time + Math.max(0.05, duration));
 
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(masterOut);
     osc.start(time);
     osc.stop(time + duration + 0.02);
   }
 
-  function stopAllCustomAudio() {
+  function stopAllCustomAudio(resetTime = true) {
     for (const key of Object.keys(customAudio)) {
       const el = customAudio[key].el;
-      if (el && !el.paused) {
+      if (!el) continue;
+      if (!el.paused) {
         el.pause();
-        if (el.readyState >= 1) {
-          try { el.currentTime = 0; } catch (_e) {}
-        }
+      }
+      if (resetTime && el.readyState >= 1) {
+        try { el.currentTime = 0; } catch (_e) {}
       }
     }
   }
@@ -269,21 +304,22 @@
       onBgmEnded = typeof opts.onEnded === 'function' ? opts.onEnded : null;
 
       if (muted) {
-        stopAllCustomAudio();
+        stopAllCustomAudio(!!opts.restart || switching);
         return;
       }
 
       // If a real MP3 is configured/ready for this track, play it!
       const custom = customAudio[track];
-      const useCustom = custom && custom.el && !custom.failed && (custom.ready || custom.preferFile);
+      const useCustom = custom && custom.available && custom.el && !custom.failed && (custom.ready || custom.preferFile);
       if (useCustom) {
         if (bgm.timerId) {
           clearInterval(bgm.timerId);
           bgm.timerId = null;
         }
         if (switching || custom.el.paused || opts.restart) {
-          stopAllCustomAudio();
-          if (custom.el.readyState >= 1) {
+          const shouldReset = switching || !!opts.restart || custom.el.ended;
+          stopAllCustomAudio(shouldReset);
+          if (shouldReset && custom.el.readyState >= 1) {
             try { custom.el.currentTime = 0; } catch (_e) {}
           }
           const playPromise = custom.el.play();
@@ -303,8 +339,9 @@
 
     stopBgm() {
       bgm.playing = false;
+      pausedByVisibility = false;
       onBgmEnded = null;
-      stopAllCustomAudio();
+      stopAllCustomAudio(true);
       if (bgm.timerId) {
         clearInterval(bgm.timerId);
         bgm.timerId = null;
@@ -314,7 +351,27 @@
     isCustomTrackActive(track) {
       if (muted || !bgm.playing || bgm.track !== track || bgm.timerId) return false;
       const custom = customAudio[track];
-      return !!(custom && custom.el && !custom.failed && !custom.el.ended && (custom.ready || custom.preferFile));
+      return !!(custom && custom.available && custom.el && !custom.failed && !custom.el.ended && (custom.ready || custom.preferFile));
+    },
+
+    getCustomTrackState(track) {
+      const custom = customAudio[track];
+      const active = this.isCustomTrackActive(track);
+      if (!custom || !custom.el) {
+        return { active: false, playing: false, paused: true, ended: false, ready: false, failed: true, currentTime: 0, duration: null };
+      }
+      const el = custom.el;
+      const dur = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : null;
+      return {
+        active,
+        playing: active && !el.paused && !el.ended && el.readyState >= 2,
+        paused: el.paused,
+        ended: el.ended,
+        ready: custom.ready || el.readyState >= 2,
+        failed: custom.failed,
+        currentTime: Number.isFinite(el.currentTime) ? el.currentTime : 0,
+        duration: dur
+      };
     },
 
     getCustomTrackDuration(track) {
@@ -331,13 +388,14 @@
     setMuted(flag) {
       muted = !!flag;
       if (muted) {
-        stopAllCustomAudio();
+        // Pause without resetting currentTime so unmuting resumes smoothly
+        stopAllCustomAudio(false);
         if (bgm.timerId) {
           clearInterval(bgm.timerId);
           bgm.timerId = null;
         }
       } else if (bgm.playing) {
-        this.startBgm(bgm.track, { onEnded: onBgmEnded });
+        this.startBgm(bgm.track, { onEnded: onBgmEnded, restart: false });
       }
     },
 
@@ -346,10 +404,12 @@
     },
 
     snowball() {
+      if (!throttleSfx('snowball', 90)) return;
       tone(540, 760, 0.055, 'triangle', 0.036);
     },
 
     peach() {
+      if (!throttleSfx('peach', 90)) return;
       tone(680, 980, 0.075, 'sine', 0.05);
     },
 
@@ -419,6 +479,7 @@
     },
 
     enemyPop() {
+      if (!throttleSfx('enemyPop', 55)) return;
       tone(380, 130, 0.1, 'square', 0.045);
     },
 
@@ -429,29 +490,31 @@
 
     towerPlant() {
       const c = ensureCtx();
-      if (!c) return;
+      if (!c || !masterOut) return;
       const now = c.currentTime;
 
       // Deep sub-bass ground slam thud ("咚！")
-      tone(125, 28, 0.42, 'triangle', 0.24, 0);
-      tone(82, 24, 0.55, 'sawtooth', 0.14, 0.02);
-      tone(64, 22, 0.72, 'sine', 0.22, 0.05);
+      tone(125, 28, 0.42, 'triangle', 0.2, 0);
+      tone(82, 24, 0.55, 'sawtooth', 0.11, 0.02);
+      tone(64, 22, 0.72, 'sine', 0.18, 0.05);
 
-      // Filtered noise earthquake rumble ("轰隆隆隆……")
+      // Cached filtered brown-noise earthquake rumble ("轰隆隆隆……")
       const dur = 1.05;
-      const bufSize = Math.floor(c.sampleRate * dur);
-      const buffer = c.createBuffer(1, bufSize, c.sampleRate);
-      const data = buffer.getChannelData(0);
-      let last = 0;
-      for (let i = 0; i < bufSize; i++) {
-        const white = Math.random() * 2 - 1;
-        // Soft brown-noise integration for deep heavy rumble
-        last = (last + 0.06 * white) / 1.06;
-        data[i] = Math.max(-1, Math.min(1, last * 4.2));
+      if (!towerNoiseBuf) {
+        const bufSize = Math.floor(c.sampleRate * dur);
+        const buffer = c.createBuffer(1, bufSize, c.sampleRate);
+        const data = buffer.getChannelData(0);
+        let last = 0;
+        for (let i = 0; i < bufSize; i++) {
+          const white = Math.random() * 2 - 1;
+          last = (last + 0.06 * white) / 1.06;
+          data[i] = Math.max(-1, Math.min(1, last * 4.0));
+        }
+        towerNoiseBuf = buffer;
       }
 
       const noise = c.createBufferSource();
-      noise.buffer = buffer;
+      noise.buffer = towerNoiseBuf;
 
       const filter = c.createBiquadFilter();
       filter.type = 'lowpass';
@@ -461,13 +524,13 @@
 
       const gain = c.createGain();
       gain.gain.setValueAtTime(0.001, now);
-      gain.gain.linearRampToValueAtTime(0.42, now + 0.035);
-      gain.gain.setValueAtTime(0.32, now + 0.22);
+      gain.gain.linearRampToValueAtTime(0.32, now + 0.035);
+      gain.gain.setValueAtTime(0.24, now + 0.22);
       gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
 
       noise.connect(filter);
       filter.connect(gain);
-      gain.connect(c.destination);
+      gain.connect(masterOut);
       noise.start(now);
       noise.stop(now + dur + 0.02);
     },
@@ -478,6 +541,33 @@
       notes.forEach((n, i) => tone(n, n, 0.18, 'triangle', 0.085, times[i]));
     }
   };
+
+  // Pause audio cleanly when user switches apps / backgrounds WeChat, resume on return
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) {
+        if (bgm.playing && !muted) {
+          pausedByVisibility = true;
+          stopAllCustomAudio(false);
+          if (bgm.timerId) {
+            clearInterval(bgm.timerId);
+            bgm.timerId = null;
+          }
+          if (ctx && ctx.state === 'running') {
+            ctx.suspend().catch(() => {});
+          }
+        }
+      } else if (pausedByVisibility) {
+        pausedByVisibility = false;
+        if (bgm.playing && !muted) {
+          if (ctx && ctx.state === 'suspended') {
+            ctx.resume().catch(() => {});
+          }
+          SoundFX.startBgm(bgm.track, { onEnded: onBgmEnded, restart: false });
+        }
+      }
+    });
+  }
 
   global.SoundFX = SoundFX;
 })(window);

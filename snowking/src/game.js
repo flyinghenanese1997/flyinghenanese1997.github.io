@@ -6,6 +6,8 @@
   const ctx = canvas.getContext('2d');
 
   // UI elements
+  const IS_DEBUG = new URLSearchParams(window.location.search).get('debug') === '1';
+  const stageWrap = document.getElementById('stage-wrap');
   const overlayTitle = document.getElementById('overlay-title');
   const overlayEnd = document.getElementById('overlay-end');
   const btnStart = document.getElementById('btn-start');
@@ -15,9 +17,14 @@
   const btnDebugToggle = document.getElementById('btn-debug-toggle');
   const debugBar = document.getElementById('debug-bar');
   const actionPads = document.getElementById('action-pads');
-  const btnSwing = document.getElementById('btn-swing');
   const btnUlt = document.getElementById('btn-ult');
   const ultPctEl = document.getElementById('ult-pct');
+  const copySourceNoteEl = document.getElementById('copy-source-note');
+
+  if (IS_DEBUG) {
+    btnDebugToggle.classList.remove('hidden');
+    copySourceNoteEl.classList.remove('hidden');
+  }
 
   // High-DPI setup
   function setupCanvas() {
@@ -48,13 +55,28 @@
 
   // Input state
   const keys = {};
-  const pointer = { active: false, lastX: 0, lastY: 0, targetX: W / 2, targetY: H - 140 };
+  const pointer = { active: false, id: null, lastX: 0, lastY: 0, targetX: W / 2, targetY: H - 140 };
+
+  function clearInputs() {
+    for (const k of Object.keys(keys)) keys[k] = false;
+    pointer.active = false;
+    pointer.id = null;
+  }
+
+  // Entity caps to keep mobile Canvas smooth during peak chaos
+  const MAX_PARTICLES = 220;
+  const MAX_ENEMY_BULLETS = 220;
+  const MAX_PLAYER_BULLETS = 200;
+  const MAX_DANMAKU = 28;
+  const MAX_DANMAKU_QUEUE = 36;
 
   // Game state
   const state = {
     mode: 'TITLE', // TITLE | INTRO | INTRO_LAUNCH | ASCENT | BOSS | ENDING_WIN | ENDING_LOSE
     time: 0,
     phaseTime: 0,
+    comicPanel: 1,
+    comicPanelAge: 0,
     ascentTime: 0,
     ascentDuration: 30,
     score: 0,
@@ -87,6 +109,8 @@
   function resetGame() {
     state.time = 0;
     state.phaseTime = 0;
+    state.comicPanel = 1;
+    state.comicPanelAge = 0;
     state.ascentTime = 0;
     state.score = 0;
     state.scoreMult = 1;
@@ -112,7 +136,7 @@
     state.scriptFlags = {};
     state.spawnTimer = 0.6;
     state.endCardShown = false;
-    pointer.active = false;
+    clearInputs();
     pointer.targetX = W / 2;
     pointer.targetY = H - 140;
 
@@ -151,13 +175,14 @@
     btnStart.textContent = C.get('ui_start_btn');
     document.getElementById('text-tip-mobile').textContent = C.get('ui_tip_mobile');
     document.getElementById('text-tip-pc').textContent = C.get('ui_tip_pc');
-    document.getElementById('label-swing').textContent = C.get('ui_btn_swing');
     document.getElementById('label-ult').textContent = C.get('ui_btn_ult');
     btnSkip.textContent = C.get('ui_skip');
-    document.getElementById('copy-source-note').textContent =
-      C.source === 'data/copy.txt'
-        ? '文案源：data/copy.txt（修改保存后刷新即生效）'
-        : '文案源：内置默认（通过本地 HTTP 打开可实时读取 data/copy.txt）';
+    if (IS_DEBUG) {
+      copySourceNoteEl.textContent =
+        C.source === 'data/copy.txt'
+          ? '文案源：data/copy.txt（修改保存后刷新即生效）'
+          : '文案源：内置默认（通过本地 HTTP 打开可实时读取 data/copy.txt）';
+    }
   }
 
   function showBanner(title, sub, duration = 2.6) {
@@ -193,6 +218,9 @@
 
   function pushDanmaku(text, color = null, size = null) {
     if (!text) return;
+    if (state.danmaku.length >= MAX_DANMAKU) {
+      state.danmaku.shift();
+    }
     const fontSize = size || (14 + Math.floor(Math.random() * 5));
     const chosenColor = color || DANMAKU_PALETTE[Math.floor(Math.random() * DANMAKU_PALETTE.length)];
     ctx.save();
@@ -241,6 +269,7 @@
     const accentColor = opts.accentColor || null;
 
     finalLines.forEach((text, i) => {
+      if (state.danmakuQueue.length >= MAX_DANMAKU_QUEUE) return;
       const useAccent = accentColor && i === 0;
       state.danmakuQueue.push({
         text,
@@ -251,8 +280,25 @@
     });
   }
 
+  function pushParticle(pt) {
+    if (state.particles.length >= MAX_PARTICLES) return;
+    state.particles.push(pt);
+  }
+
+  function pushEnemyBullet(b) {
+    if (state.enemyBullets.length >= MAX_ENEMY_BULLETS) return;
+    state.enemyBullets.push(b);
+  }
+
+  function pushPlayerBullet(b) {
+    if (state.playerBullets.length >= MAX_PLAYER_BULLETS) return;
+    state.playerBullets.push(b);
+  }
+
   function spawnParticles(x, y, color, count = 12, speed = 150) {
-    for (let i = 0; i < count; i++) {
+    const avail = MAX_PARTICLES - state.particles.length;
+    const n = Math.min(count, avail);
+    for (let i = 0; i < n; i++) {
       const a = Math.random() * Math.PI * 2;
       const sp = speed * (0.3 + Math.random() * 0.9);
       state.particles.push({
@@ -270,7 +316,7 @@
 
   function spawnPickup(type, x = 80 + Math.random() * (W - 160), y = -40) {
     state.pickups.push({
-      type, // 'canton' | 'fulushou' | 'cctv' | 'guangxi'
+      type, // 'canton' | 'cctv'
       x,
       y,
       w: type === 'canton' ? 36 : 64,
@@ -280,12 +326,8 @@
     const C = global.CopyStore;
     if (type === 'canton') {
       showBanner(C.get('banner_canton_title'), C.get('banner_canton_sub'), 2.4);
-    } else if (type === 'fulushou') {
-      showBanner(C.get('banner_fulushou_title'), C.get('banner_fulushou_sub'), 2.4);
     } else if (type === 'cctv') {
       showBanner(C.get('banner_cctv_title'), C.get('banner_cctv_sub'), 2.4);
-    } else if (type === 'guangxi') {
-      showBanner(C.get('banner_guangxi_title'), C.get('banner_guangxi_sub'), 2.5);
     }
   }
 
@@ -462,14 +504,21 @@
   function startVictory() {
     state.mode = 'ENDING_WIN';
     state.phaseTime = 0;
+    state.hitstop = 0;
     state.enemyBullets = [];
     state.playerBullets = [];
     state.enemies = [];
     state.pickups = [];
+    state.gates = [];
+    state.particles = [];
+    state.banner = null;
+    state.danmakuQueue = [];
     state.cannon = null;
     state.endCardShown = false;
     state.scriptFlags.winDmFired = false;
     state.scriptFlags.towerPlanted = false;
+    clearInputs();
+    overlayEnd.classList.add('hidden');
     actionPads.classList.add('hidden');
     btnSkip.classList.add('hidden');
     state.shake = 12;
@@ -491,6 +540,8 @@
   function startLose() {
     state.mode = 'ENDING_LOSE';
     state.phaseTime = 0;
+    state.hitstop = 0;
+    clearInputs();
     global.SoundFX.stopBgm();
     actionPads.classList.add('hidden');
     btnSkip.classList.add('hidden');
@@ -679,10 +730,24 @@
       state.comicPanelAge = (state.comicPanelAge || 0) + dt;
       if (state.comicPanel === 1) {
         // Play the full ~8.36s Ye Shanghai clip and jump to panel 2 on audio ended (or user click anytime)
-        const usingRealTrack = global.SoundFX.isCustomTrackActive('yeshanghai');
-        const trackDur = global.SoundFX.getCustomTrackDuration('yeshanghai');
-        const fallbackDuration = usingRealTrack ? (trackDur ? trackDur + 2.5 : 12.0) : 4.0;
-        if (state.comicPanelAge >= fallbackDuration) {
+        if (global.SoundFX.isMuted()) {
+          if (state.comicPanelAge >= 4.5) advanceComicPanel();
+          return;
+        }
+        const trackState = global.SoundFX.getCustomTrackState('yeshanghai');
+        if (trackState.active) {
+          if (trackState.ended) {
+            advanceComicPanel();
+          } else if (trackState.playing && trackState.currentTime > 0) {
+            const safetyDur = trackState.duration ? trackState.duration + 1.5 : 12.0;
+            if (trackState.currentTime >= safetyDur || state.comicPanelAge >= 18.0) {
+              advanceComicPanel();
+            }
+          } else if (state.comicPanelAge >= 12.0) {
+            // Network/buffering stall fallback
+            advanceComicPanel();
+          }
+        } else if (state.comicPanelAge >= 4.5) {
           advanceComicPanel();
         }
         return;
@@ -711,7 +776,8 @@
         const winPrefix = isHiddenZhengzhouEnding() ? 'dm_win_zz_' : 'dm_win_sh_';
         spawnDanmakuWave(winPrefix, { count: 11, hype: 3, interval: 0.24, accentColor: '#ffd166' });
       }
-      if (state.phaseTime >= 2.9 && !state.scriptFlags.towerPlanted) {
+      // Fire slam shake, dust burst, and rumble SFX at exact visual touchdown (t = 2.98s)
+      if (state.phaseTime >= 2.98 && !state.scriptFlags.towerPlanted) {
         state.scriptFlags.towerPlanted = true;
         state.shake = 22;
         global.SoundFX.towerPlant();
@@ -721,7 +787,7 @@
         // Ground-slam dust & shockwave burst around Oriental Pearl's base!
         for (let k = 0; k < 28; k++) {
           const dir = k % 2 === 0 ? -1 : 1;
-          state.particles.push({
+          pushParticle({
             x: px + (Math.random() - 0.5) * 66,
             y: py - Math.random() * 10,
             vx: dir * (55 + Math.random() * 165),
@@ -747,19 +813,26 @@
 
     if (state.mode !== 'ASCENT' && state.mode !== 'BOSS') return;
 
-    state.phaseTime += dt;
-    updatePlayer(dt);
-    updateCannon(dt);
+    // Sub-step physics & collisions when frame delta > 20ms to prevent high-speed bullet tunneling
+    const subSteps = dt > 0.02 ? 2 : 1;
+    const stepDt = dt / subSteps;
+    for (let s = 0; s < subSteps; s++) {
+      if (state.mode !== 'ASCENT' && state.mode !== 'BOSS') break;
+      state.phaseTime += stepDt;
+      updatePlayer(stepDt);
+      updateCannon(stepDt);
 
-    if (state.mode === 'ASCENT') {
-      updateAscent(dt);
-    } else if (state.mode === 'BOSS') {
-      updateBoss(dt);
+      if (state.mode === 'ASCENT') {
+        updateAscent(stepDt);
+      } else if (state.mode === 'BOSS') {
+        updateBoss(stepDt);
+      }
+      if (state.mode !== 'ASCENT' && state.mode !== 'BOSS') break;
+
+      updateEnemies(stepDt);
+      updatePickupsAndGates(stepDt);
+      updateBullets(stepDt);
     }
-
-    updateEnemies(dt);
-    updatePickupsAndGates(dt);
-    updateBullets(dt);
     syncActionUI();
   }
 
@@ -773,29 +846,33 @@
     if (keys['ArrowUp'] || keys['KeyW']) dy -= 1;
     if (keys['ArrowDown'] || keys['KeyS']) dy += 1;
 
-    // Standard Gamepad API support (Kibodo ready)
+    // Standard Gamepad API support
     const pads = navigator.getGamepads ? navigator.getGamepads() : [];
     const gp = pads && pads[0];
     if (gp) {
       if (Math.abs(gp.axes[0]) > 0.2) dx += gp.axes[0];
       if (Math.abs(gp.axes[1]) > 0.2) dy += gp.axes[1];
-      if (gp.buttons[0]?.pressed || gp.buttons[1]?.pressed) {
+      const b0 = gp.buttons[0] && gp.buttons[0].pressed;
+      const b1 = gp.buttons[1] && gp.buttons[1].pressed;
+      const b2 = gp.buttons[2] && gp.buttons[2].pressed;
+      const b3 = gp.buttons[3] && gp.buttons[3].pressed;
+      if (b0 || b1) {
         if (p.cantonTimer > 0 && p.swingAnim <= 0) triggerSwing();
       }
-      if (gp.buttons[2]?.pressed || gp.buttons[3]?.pressed) {
+      if (b2 || b3) {
         triggerUlt();
       }
     }
 
     // Inertial flight physics: normal flight has smooth momentum;
-    // CCTV Big Pants cranks thrust way up & drops air damping so Snowman rockets and drifts hard!
+    // CCTV Big Pants cranks thrust way up & lowers damping for punchy rocket drift!
     const maxSpeed = p.speed * (isCctv ? 1.95 : 1.0);
     const hasDirInput = dx !== 0 || dy !== 0;
 
     if (pointer.active && !hasDirInput) {
-      // Spring-damper toward finger target: responsive normally, wild low-damping rocket drift during CCTV!
+      // Spring-damper toward finger target: responsive normally, lively rocket drift during CCTV!
       const stiffness = isCctv ? 112 : 76;
-      const damping = isCctv ? 4.1 : 10.2;
+      const damping = isCctv ? 5.6 : 10.2;
       const ax = (pointer.targetX - p.x) * stiffness - p.vx * damping;
       const ay = (pointer.targetY - p.y) * stiffness - p.vy * damping;
       p.vx += ax * dt;
@@ -902,12 +979,10 @@
       if (p.afterimages.length < 8 && Math.random() < 0.65) {
         p.afterimages.push({ x: p.x, y: p.y, tilt: p.tiltAngle, life: 0.2, maxLife: 0.2 });
       }
-      state.particles.push(
-        { x: p.x - 16, y: p.y + 40, vx: -25 + Math.random() * 50 - p.vx * 0.15, vy: 310 + Math.random() * 140, r: 5 + Math.random() * 2.5, color: '#38e8ff', life: 0.28, maxLife: 0.28 },
-        { x: p.x + 16, y: p.y + 40, vx: -25 + Math.random() * 50 - p.vx * 0.15, vy: 310 + Math.random() * 140, r: 5 + Math.random() * 2.5, color: '#ffffff', life: 0.24, maxLife: 0.24 }
-      );
+      pushParticle({ x: p.x - 16, y: p.y + 40, vx: -25 + Math.random() * 50 - p.vx * 0.15, vy: 310 + Math.random() * 140, r: 5 + Math.random() * 2.5, color: '#38e8ff', life: 0.28, maxLife: 0.28 });
+      pushParticle({ x: p.x + 16, y: p.y + 40, vx: -25 + Math.random() * 50 - p.vx * 0.15, vy: 310 + Math.random() * 140, r: 5 + Math.random() * 2.5, color: '#ffffff', life: 0.24, maxLife: 0.24 });
       if (Math.random() < 0.5) {
-        state.particles.push({
+        pushParticle({
           x: p.x + (Math.random() < 0.5 ? -16 : 16),
           y: p.y + 46,
           vx: -30 + Math.random() * 60,
@@ -943,18 +1018,14 @@
       const spdMult = p.cctvTimer > 0 ? 1.35 : 1.0;
 
       if (p.fireLevel === 1) {
-        state.playerBullets.push({ x: p.x, y: p.y - 30, vx: 0, vy: -560 * spdMult, r, damage: dmg, kind });
+        pushPlayerBullet({ x: p.x, y: p.y - 30, vx: 0, vy: -560 * spdMult, r, damage: dmg, kind });
       } else if (p.fireLevel === 2) {
-        state.playerBullets.push(
-          { x: p.x - 14, y: p.y - 26, vx: -18, vy: -560 * spdMult, r, damage: dmg, kind },
-          { x: p.x + 14, y: p.y - 26, vx: 18, vy: -560 * spdMult, r, damage: dmg, kind }
-        );
+        pushPlayerBullet({ x: p.x - 14, y: p.y - 26, vx: -18, vy: -560 * spdMult, r, damage: dmg, kind });
+        pushPlayerBullet({ x: p.x + 14, y: p.y - 26, vx: 18, vy: -560 * spdMult, r, damage: dmg, kind });
       } else {
-        state.playerBullets.push(
-          { x: p.x, y: p.y - 32, vx: 0, vy: -580 * spdMult, r, damage: dmg, kind },
-          { x: p.x - 16, y: p.y - 24, vx: -75, vy: -550 * spdMult, r, damage: dmg, kind },
-          { x: p.x + 16, y: p.y - 24, vx: 75, vy: -550 * spdMult, r, damage: dmg, kind }
-        );
+        pushPlayerBullet({ x: p.x, y: p.y - 32, vx: 0, vy: -580 * spdMult, r, damage: dmg, kind });
+        pushPlayerBullet({ x: p.x - 16, y: p.y - 24, vx: -75, vy: -550 * spdMult, r, damage: dmg, kind });
+        pushPlayerBullet({ x: p.x + 16, y: p.y - 24, vx: 75, vy: -550 * spdMult, r, damage: dmg, kind });
       }
 
       if (isPeach) global.SoundFX.peach();
@@ -997,8 +1068,8 @@
           e.flash = 0.08;
         }
       }
-      // Massive Boss DPS
-      if (state.boss && Math.abs(state.boss.x - beamCx) < beamHalfW + state.boss.w * 0.45) {
+      // Massive Boss DPS (only after Boss has entered screen)
+      if (state.boss && state.boss.y >= state.boss.targetY - 20 && Math.abs(state.boss.x - beamCx) < beamHalfW + state.boss.w * 0.45) {
         state.boss.hp -= 78 * dt;
         state.boss.flash = 0.08;
         if (Math.random() < 0.45) {
@@ -1084,18 +1155,32 @@
     if (b.x > W - 95) b.moveDir = -1;
     if (b.x < 95) b.moveDir = 1;
 
-    // Check phase transitions
+    // Check defeat BEFORE phase transitions so a kill shot never overlaps P3 SFX with victory
+    if (b.hp <= 0) {
+      state.score += Math.round(5000 * state.scoreMult);
+      spawnParticles(b.x, b.y, '#ffd166', 45, 260);
+      startVictory();
+      return;
+    }
+
+    // Check phase transitions (independent ifs so burst damage never skips P2 logic)
     const ratio = b.hp / b.maxHp;
     const C = global.CopyStore;
     if (b.phase === 1 && ratio <= 0.65) {
       b.phase = 2;
+      b.laserState = 'idle';
+      b.laserTimer = 3.8;
       state.shake = 12;
       global.SoundFX.bossPhase();
       spawnParticles(b.x, b.y + 80, '#38e8ff', 28, 220);
       showBanner(C.get('boss_p2_break'), C.get('boss_p2_hint'), 3.2);
       spawnPickup('canton', W * 0.5);
-    } else if (b.phase === 2 && ratio <= 0.3) {
+      b.cantonDropCd = 9.5;
+    }
+    if (b.phase === 2 && ratio <= 0.3) {
       b.phase = 3;
+      b.laserState = 'idle';
+      b.laserTimer = 2.6;
       state.shake = 14;
       global.SoundFX.bossPhase();
       spawnParticles(b.x, b.y, '#ff3b5c', 32, 240);
@@ -1111,13 +1196,6 @@
       state.player.ultCharge = 100;
     }
 
-    if (b.hp <= 0) {
-      state.score += Math.round(5000 * state.scoreMult);
-      spawnParticles(b.x, b.y, '#ffd166', 45, 260);
-      startVictory();
-      return;
-    }
-
     // Boss attacks per phase
     b.shootCd -= dt;
     if (b.shootCd <= 0) {
@@ -1125,7 +1203,7 @@
         b.shootCd = 1.25;
         for (let k = -2; k <= 2; k++) {
           const ang = Math.PI / 2 + k * 0.24;
-          state.enemyBullets.push({
+          pushEnemyBullet({
             x: b.x,
             y: b.y + 85,
             vx: Math.cos(ang) * 205,
@@ -1138,7 +1216,7 @@
         b.shootCd = 1.45;
         for (let k = -3; k <= 3; k++) {
           const ang = Math.PI / 2 + k * 0.21;
-          state.enemyBullets.push({
+          pushEnemyBullet({
             x: b.x,
             y: b.y + 20,
             vx: Math.cos(ang) * 195,
@@ -1151,7 +1229,7 @@
         b.shootCd = 0.95;
         for (let k = -3; k <= 3; k++) {
           const ang = Math.PI / 2 + k * 0.22 + Math.sin(state.time * 3) * 0.12;
-          state.enemyBullets.push({
+          pushEnemyBullet({
             x: b.x,
             y: b.y - 30,
             vx: Math.cos(ang) * 225,
@@ -1163,7 +1241,7 @@
       }
     }
 
-    // Phase 1 & 3 telegraphed vertical laser
+    // Phase 1 & 3 telegraphed vertical laser (hitbox aligned with visual beam start at b.y + 80)
     if (b.phase === 1 || b.phase === 3) {
       b.laserTimer -= dt;
       if (b.laserState === 'idle' && b.laserTimer <= 0) {
@@ -1175,7 +1253,7 @@
         b.laserTimer = 0.55;
         state.shake = 5;
       } else if (b.laserState === 'fire') {
-        if (Math.abs(state.player.x - b.laserX) < 26 && state.player.y > b.y) {
+        if (Math.abs(state.player.x - b.laserX) < 26 && state.player.y > b.y + 80) {
           damagePlayer();
         }
         if (b.laserTimer <= 0) {
@@ -1197,7 +1275,7 @@
         for (let i = 0; i < count; i++) {
           const spread = (i - (count - 1) / 2) * 0.25;
           const a = baseAng + spread;
-          state.enemyBullets.push({
+          pushEnemyBullet({
             x: b.x,
             y: b.y + 10,
             vx: Math.cos(a) * 165,
@@ -1228,7 +1306,7 @@
       if (e.shootCd <= 0 && e.y > 20 && e.y < H * 0.65) {
         e.shootCd = e.type === 'drone' ? 1.55 : 1.9;
         const ang = Math.atan2(state.player.y - e.y, state.player.x - e.x);
-        state.enemyBullets.push({
+        pushEnemyBullet({
           x: e.x,
           y: e.y + 16,
           vx: Math.cos(ang) * 190,
@@ -1278,16 +1356,11 @@
           p.swingAutoCd = 0.25;
           global.SoundFX.gate();
           spawnDanmakuWave('dm_canton_', { count: 7, hype: 2, interval: 0.19, accentColor: '#38e8ff' });
-        } else if (pk.type === 'fulushou') {
-          activateFulushouTrio();
         } else if (pk.type === 'cctv') {
           p.cctvTimer = 8.0;
           state.shake = 6;
           global.SoundFX.thruster();
           spawnDanmakuWave('dm_cctv_', { count: 7, hype: 2, interval: 0.19, accentColor: '#38e8ff' });
-        } else if (pk.type === 'guangxi') {
-          p.ultCharge = 100;
-          global.SoundFX.gate();
         }
         spawnParticles(pk.x, pk.y, '#ffd166', 16, 170);
         state.pickups.splice(i, 1);
@@ -1388,7 +1461,6 @@
   function syncActionUI() {
     const p = state.player;
     if (!p) return;
-    btnSwing.classList.add('hidden');
     const pct = Math.floor(p.ultCharge);
     ultPctEl.textContent = pct + '%';
     const ready = pct >= 100 && !state.cannon;
@@ -1417,7 +1489,7 @@
       grad.addColorStop(1, '#142954');
     }
     ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, W, H);
+    ctx.fillRect(-20, -20, W + 40, H + 40);
 
     // Stars fade in as we ascend
     const starAlpha = Math.min(1, 0.25 + progress * 0.85);
@@ -1478,7 +1550,11 @@
   }
 
   // --- American Comic-Book 4-Panel Intro Helpers ---
+  const comicWrapCache = new Map();
   function wrapComicText(text, maxWidth, fontSize) {
+    const key = `${fontSize}|${maxWidth}|${text}`;
+    const cached = comicWrapCache.get(key);
+    if (cached) return cached;
     ctx.save();
     ctx.font = `800 ${fontSize}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     const lines = [];
@@ -1493,6 +1569,8 @@
     }
     if (line) lines.push(line);
     ctx.restore();
+    if (comicWrapCache.size > 64) comicWrapCache.clear();
+    comicWrapCache.set(key, lines);
     return lines;
   }
 
@@ -1576,16 +1654,28 @@
     ctx.restore();
   }
 
+  const halftonePatternCache = new Map();
   function drawComicHalftone(x, y, w, h, color) {
-    ctx.save();
-    ctx.fillStyle = color;
-    for (let gx = x + 8; gx < x + w; gx += 16) {
-      for (let gy = y + 8; gy < y + h; gy += 16) {
-        ctx.beginPath();
-        ctx.arc(gx, gy, 2.1, 0, Math.PI * 2);
-        ctx.fill();
+    let pat = halftonePatternCache.get(color);
+    if (!pat && typeof document !== 'undefined') {
+      const tile = document.createElement('canvas');
+      tile.width = 16;
+      tile.height = 16;
+      const tctx = tile.getContext('2d');
+      if (tctx) {
+        tctx.fillStyle = color;
+        tctx.beginPath();
+        tctx.arc(8, 8, 2.1, 0, Math.PI * 2);
+        tctx.fill();
+        pat = ctx.createPattern(tile, 'repeat');
+        if (pat) halftonePatternCache.set(color, pat);
       }
     }
+    if (!pat) return;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.fillStyle = pat;
+    ctx.fillRect(0, 0, w, h);
     ctx.restore();
   }
 
@@ -1664,9 +1754,9 @@
     const C = global.CopyStore;
     const t = state.time;
 
-    // Vintage American comic cream page background
+    // Vintage American comic cream page background (overscan prevents shake edge gaps)
     ctx.fillStyle = '#f6eed9';
-    ctx.fillRect(0, 0, W, H);
+    ctx.fillRect(-20, -20, W + 40, H + 40);
     drawComicHalftone(0, 0, W, H, 'rgba(17, 17, 17, 0.05)');
 
     const px = 16;
@@ -1829,7 +1919,7 @@
     const pearlW = 108;
     const pearlH = isHiddenZZ ? 242 : 250;
 
-    // Fade in full 9:16 destination night scene (Shanghai default vs Hidden Zhengzhou)!
+    // Fade in full 9:16 destination night scene (with 16px overscan so slam shake never shows black edges)!
     const cityProgress = Math.min(1, Math.max(0, (t - 0.65) / 1.25));
     const ease = 1 - Math.pow(1 - cityProgress, 3);
     if (cityProgress > 0) {
@@ -1837,11 +1927,11 @@
         ctx.save();
         ctx.globalAlpha = ease;
         const slideY = (1 - ease) * 48;
-        S.drawSprite(ctx, bgId, 0, slideY, W, H, { time: state.time });
+        S.drawSprite(ctx, bgId, -16, slideY - 16, W + 32, H + 32, { time: state.time });
         ctx.restore();
       } else {
         const cityY = H - ease * 410;
-        S.drawSprite(ctx, bgId, 0, cityY, W, 410, { time: state.time });
+        S.drawSprite(ctx, bgId, -16, cityY, W + 32, 426, { time: state.time });
       }
     }
 
@@ -1882,13 +1972,15 @@
     }
 
     // Impact dust particles
-    for (const pt of state.particles) {
+    if (state.particles.length) {
       ctx.save();
-      ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
-      ctx.fillStyle = pt.color;
-      ctx.beginPath();
-      ctx.arc(pt.x, pt.y, pt.r, 0, Math.PI * 2);
-      ctx.fill();
+      for (const pt of state.particles) {
+        ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
+        ctx.fillStyle = pt.color;
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, pt.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
       ctx.restore();
     }
 
@@ -1985,32 +2077,23 @@
     // Boss
     if (state.boss) {
       const b = state.boss;
-      ctx.save();
-      if (b.flash > 0) ctx.filter = 'brightness(1.8)';
-      S.drawSprite(ctx, 'boss_pearl_alien', b.x - b.w / 2, b.y - b.h / 2, b.w, b.h, { time: state.time });
-      ctx.restore();
+      S.drawSprite(ctx, 'boss_pearl_alien', b.x - b.w / 2, b.y - b.h / 2, b.w, b.h, {
+        time: state.time,
+        flash: b.flash > 0
+      });
     }
 
     // Enemies
     for (const e of state.enemies) {
-      ctx.save();
-      if (e.flash > 0) ctx.filter = 'brightness(1.9)';
       S.drawSprite(ctx, e.type === 'drone' ? 'enemy_drone' : 'enemy_ufo', e.x - e.w / 2, e.y - e.h / 2, e.w, e.h, {
-        time: state.time
+        time: state.time,
+        flash: e.flash > 0
       });
-      ctx.restore();
     }
 
     // Pickups
     for (const pk of state.pickups) {
-      const spriteId =
-        pk.type === 'canton'
-          ? 'prop_canton_tower'
-          : pk.type === 'fulushou'
-            ? 'prop_fulushou'
-            : pk.type === 'cctv'
-              ? 'prop_cctv_thruster'
-              : 'prop_guangxi_cannon';
+      const spriteId = pk.type === 'canton' ? 'prop_canton_tower' : 'prop_cctv_thruster';
       const bob = Math.sin(state.time * 6) * 4;
       ctx.save();
       ctx.strokeStyle = 'rgba(255, 209, 102, 0.75)';
@@ -2240,13 +2323,15 @@
     }
 
     // Particles
-    for (const pt of state.particles) {
+    if (state.particles.length) {
       ctx.save();
-      ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
-      ctx.fillStyle = pt.color;
-      ctx.beginPath();
-      ctx.arc(pt.x, pt.y, pt.r, 0, Math.PI * 2);
-      ctx.fill();
+      for (const pt of state.particles) {
+        ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
+        ctx.fillStyle = pt.color;
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, pt.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
       ctx.restore();
     }
 
@@ -2404,19 +2489,24 @@
       finishIntro();
       return;
     }
+    // Ignore secondary fingers so multi-touch never steals or drops primary drag
+    if (pointer.active && pointer.id !== e.pointerId) return;
     const pos = getCanvasPos(e.clientX, e.clientY);
     pointer.active = true;
+    pointer.id = e.pointerId;
     pointer.lastX = pos.x;
     pointer.lastY = pos.y;
     if (state.player) {
       pointer.targetX = state.player.x;
       pointer.targetY = state.player.y;
     }
-    canvas.setPointerCapture(e.pointerId);
+    try {
+      canvas.setPointerCapture(e.pointerId);
+    } catch (_err) {}
   });
 
   canvas.addEventListener('pointermove', (e) => {
-    if (!pointer.active || !state.player) return;
+    if (!pointer.active || e.pointerId !== pointer.id || !state.player) return;
     if (state.mode !== 'ASCENT' && state.mode !== 'BOSS') return;
     const pos = getCanvasPos(e.clientX, e.clientY);
     const dragMult = state.player.cctvTimer > 0 ? 1.55 : 1.0;
@@ -2426,11 +2516,24 @@
     pointer.lastY = pos.y;
   });
 
-  canvas.addEventListener('pointerup', () => {
+  function releasePointer(e) {
+    if (pointer.id !== null && e.pointerId !== pointer.id) return;
     pointer.active = false;
-  });
-  canvas.addEventListener('pointercancel', () => {
-    pointer.active = false;
+    pointer.id = null;
+  }
+  canvas.addEventListener('pointerup', releasePointer);
+  canvas.addEventListener('pointercancel', releasePointer);
+
+  // Prevent iOS Safari / WeChat rubber-band pull-down scrolling on stage
+  if (stageWrap) {
+    stageWrap.addEventListener('touchmove', (e) => {
+      e.preventDefault();
+    }, { passive: false });
+  }
+
+  window.addEventListener('blur', clearInputs);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) clearInputs();
   });
 
   window.addEventListener('keydown', (e) => {
@@ -2469,7 +2572,6 @@
       finishIntro();
     }
   });
-  btnSwing.addEventListener('click', triggerSwing);
   btnUlt.addEventListener('click', triggerUlt);
 
   btnMute.addEventListener('click', () => {
@@ -2479,13 +2581,15 @@
   });
 
   btnDebugToggle.addEventListener('click', () => {
+    if (!IS_DEBUG) return;
     debugBar.classList.toggle('hidden');
   });
 
   debugBar.addEventListener('click', (e) => {
+    if (!IS_DEBUG) return;
     const action = e.target.getAttribute('data-debug');
     if (!action) return;
-    if (state.mode === 'TITLE' || state.mode === 'INTRO' || state.mode === 'INTRO_LAUNCH') {
+    if (state.mode !== 'ASCENT' && state.mode !== 'BOSS') {
       startPlay();
       finishIntro();
     }
@@ -2496,7 +2600,10 @@
       state.player.ultCharge = 100;
       triggerUlt();
     }
-    if (action === 'boss') enterBossPhase();
+    if (action === 'boss') {
+      state.endingOverride = null;
+      enterBossPhase();
+    }
     if (action === 'win_zz') {
       state.endingOverride = 'zhengzhou';
       startVictory();
@@ -2508,20 +2615,22 @@
   });
 
   // Main loop
-  let lastTs = performance.now();
+  let lastTs = null;
   function loop(ts) {
-    const dt = Math.min(0.05, (ts - lastTs) / 1000);
+    if (lastTs === null) lastTs = ts;
+    const dt = Math.max(0, Math.min(0.05, (ts - lastTs) / 1000));
     lastTs = ts;
     update(dt);
     render();
     requestAnimationFrame(loop);
   }
 
-  // Boot
+  // Boot immediately with bundled defaults so slow networks never stall first paint
   global.SpriteBank.preloadSprites();
   resetGame();
+  applyCopyToDOM();
+  requestAnimationFrame(loop);
   global.CopyStore.load().then(() => {
     applyCopyToDOM();
-    requestAnimationFrame(loop);
   });
 })(window);

@@ -5,7 +5,6 @@
     ui_start_btn: '披上披风，出发！',
     ui_tip_mobile: '单指滑动走位 · 自动扔雪球 · 右下角放大招',
     ui_tip_pc: '方向键/WASD移动 · 空格挥棒弹反 · K键放神炮',
-    ui_btn_swing: '挥棒',
     ui_btn_ult: '发射神炮',
     ui_skip: '跳过 >>',
 
@@ -202,8 +201,22 @@
     source: 'default',
 
     async load() {
+      let timer = null;
       try {
-        const res = await fetch('./data/copy.txt?v=' + Date.now(), { cache: 'no-store' });
+        const isDevOrDebug =
+          (typeof location !== 'undefined' &&
+            (location.hostname === '127.0.0.1' ||
+              location.hostname === 'localhost' ||
+              new URLSearchParams(location.search).get('debug') === '1'));
+        const ver = isDevOrDebug ? Date.now() : (global.APP_VERSION || '20261218d');
+        const fetchOpts = isDevOrDebug ? { cache: 'no-store' } : {};
+        let controller = null;
+        if (typeof AbortController === 'function') {
+          controller = new AbortController();
+          fetchOpts.signal = controller.signal;
+          timer = setTimeout(() => controller.abort(), 3500);
+        }
+        const res = await fetch('./data/copy.txt?v=' + ver, fetchOpts);
         if (!res.ok) throw new Error('HTTP ' + res.status);
         const text = await res.text();
         const parsed = parseCopyText(text);
@@ -225,6 +238,8 @@
       } catch (_err) {
         this.map = { ...DEFAULT_COPY };
         this.source = 'fallback';
+      } finally {
+        if (timer) clearTimeout(timer);
       }
       return this.map;
     },
@@ -236,7 +251,7 @@
     getList(prefix) {
       return Object.keys(this.map)
         .filter((k) => k.startsWith(prefix))
-        .sort()
+        .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
         .map((k) => this.map[k])
         .filter(Boolean);
     },

@@ -1,8 +1,49 @@
 (function (global) {
-  const SPRITE_IDS = [
-    'player_snowman',
+  // Polyfill CanvasRenderingContext2D.prototype.roundRect for older iOS Safari / Android WeChat X5
+  if (
+    typeof CanvasRenderingContext2D !== 'undefined' &&
+    typeof CanvasRenderingContext2D.prototype.roundRect !== 'function'
+  ) {
+    CanvasRenderingContext2D.prototype.roundRect = function (x, y, w, h, radii) {
+      let tl = 0, tr = 0, br = 0, bl = 0;
+      if (typeof radii === 'number') {
+        tl = tr = br = bl = Math.max(0, radii);
+      } else if (Array.isArray(radii)) {
+        if (radii.length === 1) tl = tr = br = bl = Math.max(0, radii[0] || 0);
+        else if (radii.length === 2) {
+          tl = br = Math.max(0, radii[0] || 0);
+          tr = bl = Math.max(0, radii[1] || 0);
+        } else {
+          tl = Math.max(0, radii[0] || 0);
+          tr = Math.max(0, radii[1] || 0);
+          br = Math.max(0, radii[2] || 0);
+          bl = Math.max(0, radii[3] || 0);
+        }
+      }
+      const maxR = Math.min(Math.abs(w) / 2, Math.abs(h) / 2);
+      tl = Math.min(tl, maxR);
+      tr = Math.min(tr, maxR);
+      br = Math.min(br, maxR);
+      bl = Math.min(bl, maxR);
+      this.moveTo(x + tl, y);
+      this.lineTo(x + w - tr, y);
+      if (tr) this.arcTo(x + w, y, x + w, y + tr, tr);
+      this.lineTo(x + w, y + h - br);
+      if (br) this.arcTo(x + w, y + h, x + w - br, y + h, br);
+      this.lineTo(x + bl, y + h);
+      if (bl) this.arcTo(x, y + h, x, y + h - bl, bl);
+      this.lineTo(x, y + tl);
+      if (tl) this.arcTo(x, y, x + tl, y, tl);
+      this.closePath();
+      return this;
+    };
+  }
+
+  // Only preload sprite files that actually exist in assets/sprites/ to avoid 404s.
+  // When adding new cutouts (e.g. player_snowman, boss_pearl_alien, enemy_ufo, enemy_drone,
+  // ending_princess_carry, intro_panel_1~4, bullet_snowball, bullet_peach), add their IDs here.
+  const AVAILABLE_SPRITES = [
     'boss_pearl_clean',
-    'boss_pearl_alien',
     'prop_canton_tower',
     'prop_fulushou',
     'prop_cctv_thruster',
@@ -16,17 +57,8 @@
     'prop_fulushou_fu',
     'prop_fulushou_lu',
     'prop_fulushou_shou',
-    'enemy_ufo',
-    'enemy_drone',
-    'ending_princess_carry',
     'bg_zhengzhou',
-    'bg_shanghai',
-    'intro_panel_1',
-    'intro_panel_2',
-    'intro_panel_3',
-    'intro_panel_4',
-    'bullet_snowball',
-    'bullet_peach'
+    'bg_shanghai'
   ];
 
   const SPRITE_EXT = {
@@ -35,9 +67,12 @@
   };
 
   const images = {};
+  let flashCanvas = null;
+  let flashCtx = null;
 
   function preloadSprites() {
-    for (const id of SPRITE_IDS) {
+    const ver = global.APP_VERSION || '20261218d';
+    for (const id of AVAILABLE_SPRITES) {
       const img = new Image();
       img._loaded = false;
       img.onload = () => {
@@ -47,7 +82,7 @@
         img._loaded = false;
       };
       const ext = SPRITE_EXT[id] || 'png';
-      img.src = `./assets/sprites/${id}.${ext}?v=20261218b`;
+      img.src = `./assets/sprites/${id}.${ext}?v=${ver}`;
       images[id] = img;
     }
   }
@@ -654,7 +689,7 @@
     ctx.drawImage(img, dx, dy, dw, dh);
   }
 
-  function drawSprite(ctx, id, x, y, w, h, opts = {}) {
+  function drawSpriteCore(ctx, id, x, y, w, h, opts) {
     if (hasImage(id)) {
       if (id === 'prop_lujiazui_whisk') {
         // Shanghai Tower spinning like a giant egg whisk inside a glowing cyan vortex!
@@ -683,6 +718,34 @@
     } else {
       drawPlaceholder(ctx, id, x, y, w, h, opts);
     }
+  }
+
+  function drawSprite(ctx, id, x, y, w, h, opts = {}) {
+    if (opts.flash && typeof document !== 'undefined') {
+      // iOS Safari / WeChat compatible hit-flash via reusable scratch canvas (avoids ctx.filter)
+      const pad = 24;
+      const cw = Math.ceil(w + pad * 2);
+      const ch = Math.ceil(h + pad * 2);
+      if (!flashCanvas) {
+        flashCanvas = document.createElement('canvas');
+        flashCtx = flashCanvas.getContext('2d');
+      }
+      if (flashCtx) {
+        if (flashCanvas.width < cw) flashCanvas.width = cw;
+        if (flashCanvas.height < ch) flashCanvas.height = ch;
+        flashCtx.save();
+        flashCtx.globalCompositeOperation = 'source-over';
+        flashCtx.clearRect(0, 0, cw, ch);
+        drawSpriteCore(flashCtx, id, pad, pad, w, h, opts);
+        flashCtx.globalCompositeOperation = 'source-atop';
+        flashCtx.fillStyle = 'rgba(255, 255, 255, 0.62)';
+        flashCtx.fillRect(0, 0, cw, ch);
+        flashCtx.restore();
+        ctx.drawImage(flashCanvas, 0, 0, cw, ch, x - pad, y - pad, cw, ch);
+        return;
+      }
+    }
+    drawSpriteCore(ctx, id, x, y, w, h, opts);
   }
 
   global.SpriteBank = {
