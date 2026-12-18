@@ -427,6 +427,51 @@
       tone(300, 90, 0.35, 'square', 0.08, 0.08);
     },
 
+    towerPlant() {
+      const c = ensureCtx();
+      if (!c) return;
+      const now = c.currentTime;
+
+      // Deep sub-bass ground slam thud ("咚！")
+      tone(125, 28, 0.42, 'triangle', 0.24, 0);
+      tone(82, 24, 0.55, 'sawtooth', 0.14, 0.02);
+      tone(64, 22, 0.72, 'sine', 0.22, 0.05);
+
+      // Filtered noise earthquake rumble ("轰隆隆隆……")
+      const dur = 1.05;
+      const bufSize = Math.floor(c.sampleRate * dur);
+      const buffer = c.createBuffer(1, bufSize, c.sampleRate);
+      const data = buffer.getChannelData(0);
+      let last = 0;
+      for (let i = 0; i < bufSize; i++) {
+        const white = Math.random() * 2 - 1;
+        // Soft brown-noise integration for deep heavy rumble
+        last = (last + 0.06 * white) / 1.06;
+        data[i] = Math.max(-1, Math.min(1, last * 4.2));
+      }
+
+      const noise = c.createBufferSource();
+      noise.buffer = buffer;
+
+      const filter = c.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(340, now);
+      filter.frequency.exponentialRampToValueAtTime(110, now + 0.55);
+      filter.frequency.exponentialRampToValueAtTime(65, now + dur);
+
+      const gain = c.createGain();
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.42, now + 0.035);
+      gain.gain.setValueAtTime(0.32, now + 0.22);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+      noise.connect(filter);
+      filter.connect(gain);
+      gain.connect(c.destination);
+      noise.start(now);
+      noise.stop(now + dur + 0.02);
+    },
+
     victory() {
       const notes = [523, 659, 784, 1046, 784, 1046];
       const times = [0, 0.1, 0.2, 0.32, 0.48, 0.6];

@@ -12,6 +12,10 @@
     'gate_lujiazui',
     'prop_lujiazui_whisk',
     'prop_lujiazui_opener',
+    'prop_lujiazui_jinmao',
+    'prop_fulushou_fu',
+    'prop_fulushou_lu',
+    'prop_fulushou_shou',
     'enemy_ufo',
     'enemy_drone',
     'ending_princess_carry',
@@ -25,6 +29,11 @@
     'bullet_peach'
   ];
 
+  const SPRITE_EXT = {
+    bg_shanghai: 'jpg',
+    bg_zhengzhou: 'jpg'
+  };
+
   const images = {};
 
   function preloadSprites() {
@@ -37,7 +46,8 @@
       img.onerror = () => {
         img._loaded = false;
       };
-      img.src = `./assets/sprites/${id}.png`;
+      const ext = SPRITE_EXT[id] || 'png';
+      img.src = `./assets/sprites/${id}.${ext}?v=20261218b`;
       images[id] = img;
     }
   }
@@ -125,6 +135,46 @@
       case 'boss_pearl_clean':
       case 'boss_pearl_alien': {
         const isAlien = id === 'boss_pearl_alien';
+        // If real Oriental Pearl cutout is loaded, render alien Boss by augmenting the real tower!
+        if (isAlien && hasImage('boss_pearl_clean')) {
+          // Subtle purple alien energy aura behind the tower
+          const pulse = 0.25 + Math.sin(t * 7) * 0.08;
+          ctx.fillStyle = `rgba(181, 23, 158, ${pulse})`;
+          ctx.beginPath();
+          ctx.ellipse(cx, cy + 12, w * 0.42, h * 0.44, 0, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Thruster flames under the tower legs
+          const flame = 12 + Math.sin(t * 24) * 6;
+          ctx.fillStyle = '#38e8ff';
+          ctx.beginPath();
+          ctx.moveTo(cx - 32, y + h - 8);
+          ctx.lineTo(cx - 18, y + h + flame);
+          ctx.lineTo(cx - 4, y + h - 8);
+          ctx.moveTo(cx + 4, y + h - 8);
+          ctx.lineTo(cx + 18, y + h + flame);
+          ctx.lineTo(cx + 32, y + h - 8);
+          ctx.fill();
+
+          // Real Oriental Pearl photo cutout
+          drawImageContain(ctx, images['boss_pearl_clean'], x, y, w, h, 'contain');
+
+          // Glowing alien UFO control dome perched on top spire + animated energy rings
+          ctx.strokeStyle = 'rgba(199, 125, 255, 0.85)';
+          ctx.lineWidth = 2.5;
+          ctx.beginPath();
+          ctx.ellipse(cx, y + h * 0.62, w * 0.36, 10, Math.sin(t * 4) * 0.14, 0, Math.PI * 2);
+          ctx.stroke();
+
+          ctx.fillStyle = '#38ff8c';
+          ctx.strokeStyle = '#c77dff';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.ellipse(cx, y + 18, w * 0.2, 9, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          break;
+        }
         // Outer placeholder frame so user sees landmark hitbox clearly
         ctx.fillStyle = isAlien ? 'rgba(130, 32, 180, 0.28)' : 'rgba(255, 118, 170, 0.22)';
         ctx.strokeStyle = isAlien ? '#c77dff' : '#ff85b3';
@@ -448,12 +498,17 @@
       }
 
       case 'ending_princess_carry': {
-        // Snowman with cape carrying horizontal Oriental Pearl block
-        drawPlaceholder(ctx, 'player_snowman', cx - 26, cy - 14, 52, 66, { time: t, cape: true });
+        // Snowman with cape princess-carrying real Oriental Pearl cutout horizontally!
+        drawSprite(ctx, 'player_snowman', cx - 26, cy - 12, 52, 66, { time: t, cape: true });
         ctx.save();
-        ctx.translate(cx, cy - 6);
-        ctx.rotate(-0.08);
-        drawPlaceholder(ctx, 'boss_pearl_clean', -86, -24, 172, 48, { time: t });
+        ctx.translate(cx, cy - 4);
+        ctx.rotate(-Math.PI / 2 + 0.08);
+        if (hasImage('boss_pearl_clean')) {
+          drawImageContain(ctx, images['boss_pearl_clean'], -42, -96, 84, 192, 'contain');
+        } else {
+          ctx.rotate(Math.PI / 2);
+          drawPlaceholder(ctx, 'boss_pearl_clean', -86, -24, 172, 48, { time: t });
+        }
         ctx.restore();
         drawLabel(ctx, '公主抱！', cx, y - 6, '#ffd166', 12);
         break;
@@ -584,9 +639,47 @@
     ctx.restore();
   }
 
+  function drawImageContain(ctx, img, x, y, w, h, fit = 'contain') {
+    if (fit === 'stretch') {
+      ctx.drawImage(img, x, y, w, h);
+      return;
+    }
+    const iw = img.naturalWidth || w;
+    const ih = img.naturalHeight || h;
+    const scale = fit === 'cover' ? Math.max(w / iw, h / ih) : Math.min(w / iw, h / ih);
+    const dw = iw * scale;
+    const dh = ih * scale;
+    const dx = x + (w - dw) / 2;
+    const dy = y + (h - dh) / 2;
+    ctx.drawImage(img, dx, dy, dw, dh);
+  }
+
   function drawSprite(ctx, id, x, y, w, h, opts = {}) {
     if (hasImage(id)) {
-      ctx.drawImage(images[id], x, y, w, h);
+      if (id === 'prop_lujiazui_whisk') {
+        // Shanghai Tower spinning like a giant egg whisk inside a glowing cyan vortex!
+        const cx = x + w / 2;
+        const cy = y + h / 2;
+        const t = opts.time || 0;
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.strokeStyle = 'rgba(114, 239, 221, 0.72)';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(0, 0, Math.min(w, h) * 0.46, t * 8, t * 8 + Math.PI * 1.45);
+        ctx.stroke();
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(0, 0, Math.min(w, h) * 0.34, -t * 10, -t * 10 + Math.PI * 1.3);
+        ctx.stroke();
+        ctx.rotate(t * 13);
+        drawImageContain(ctx, images[id], -w * 0.46, -h * 0.46, w * 0.92, h * 0.92, 'contain');
+        ctx.restore();
+        return;
+      }
+      const fit = opts.fit || (id === 'bg_shanghai' || id === 'bg_zhengzhou' ? 'cover' : 'contain');
+      drawImageContain(ctx, images[id], x, y, w, h, fit);
     } else {
       drawPlaceholder(ctx, id, x, y, w, h, opts);
     }

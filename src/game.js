@@ -468,6 +468,8 @@
     state.pickups = [];
     state.cannon = null;
     state.endCardShown = false;
+    state.scriptFlags.winDmFired = false;
+    state.scriptFlags.towerPlanted = false;
     actionPads.classList.add('hidden');
     btnSkip.classList.add('hidden');
     state.shake = 12;
@@ -709,13 +711,35 @@
         const winPrefix = isHiddenZhengzhouEnding() ? 'dm_win_zz_' : 'dm_win_sh_';
         spawnDanmakuWave(winPrefix, { count: 11, hype: 3, interval: 0.24, accentColor: '#ffd166' });
       }
+      if (state.phaseTime >= 2.9 && !state.scriptFlags.towerPlanted) {
+        state.scriptFlags.towerPlanted = true;
+        state.shake = 22;
+        global.SoundFX.towerPlant();
+        const isHiddenZZ = isHiddenZhengzhouEnding();
+        const px = isHiddenZZ ? W * 0.37 : W * 0.43;
+        const py = isHiddenZZ ? H * 0.805 : H * 0.77;
+        // Ground-slam dust & shockwave burst around Oriental Pearl's base!
+        for (let k = 0; k < 28; k++) {
+          const dir = k % 2 === 0 ? -1 : 1;
+          state.particles.push({
+            x: px + (Math.random() - 0.5) * 66,
+            y: py - Math.random() * 10,
+            vx: dir * (55 + Math.random() * 165),
+            vy: -(25 + Math.random() * 115),
+            r: 4 + Math.random() * 6,
+            color: k % 3 === 0 ? '#ffd166' : '#e2e8f0',
+            life: 0.55 + Math.random() * 0.4,
+            maxLife: 0.95
+          });
+        }
+      }
       for (const cf of state.confetti) {
         cf.x += cf.vx * dt;
         cf.y += cf.vy * dt;
         cf.rot += dt * 4;
         if (cf.y > H + 10) cf.y = -10;
       }
-      if (state.phaseTime >= 3.5) {
+      if (state.phaseTime >= 3.65) {
         showVictoryOverlay();
       }
       return;
@@ -1797,12 +1821,28 @@
     const S = global.SpriteBank;
     const C = global.CopyStore;
     const isHiddenZZ = isHiddenZhengzhouEnding();
+    const bgId = isHiddenZZ ? 'bg_zhengzhou' : 'bg_shanghai';
 
-    // Show destination city skyline rising up from bottom (Shanghai default vs Hidden Zhengzhou)!
-    const cityProgress = Math.min(1, Math.max(0, (t - 0.8) / 1.4));
-    const cityY = H - cityProgress * 410;
+    // Target landing spot for Oriental Pearl (aligned with the reserved gap in each 9:16 night illustration)
+    const pearlCx = isHiddenZZ ? W * 0.37 : W * 0.43;
+    const pearlBaseY = isHiddenZZ ? H * 0.805 : H * 0.77;
+    const pearlW = 108;
+    const pearlH = isHiddenZZ ? 242 : 250;
+
+    // Fade in full 9:16 destination night scene (Shanghai default vs Hidden Zhengzhou)!
+    const cityProgress = Math.min(1, Math.max(0, (t - 0.65) / 1.25));
+    const ease = 1 - Math.pow(1 - cityProgress, 3);
     if (cityProgress > 0) {
-      S.drawSprite(ctx, isHiddenZZ ? 'bg_zhengzhou' : 'bg_shanghai', 0, cityY, W, 410, { time: state.time });
+      if (S.hasImage(bgId)) {
+        ctx.save();
+        ctx.globalAlpha = ease;
+        const slideY = (1 - ease) * 48;
+        S.drawSprite(ctx, bgId, 0, slideY, W, H, { time: state.time });
+        ctx.restore();
+      } else {
+        const cityY = H - ease * 410;
+        S.drawSprite(ctx, bgId, 0, cityY, W, 410, { time: state.time });
+      }
     }
 
     if (t < 1.3) {
@@ -1812,19 +1852,44 @@
       S.drawSprite(ctx, 'enemy_ufo', W / 2 - 38 + t * 90, fleeY, 76, 44, { time: state.time });
       drawDialogBox(C.get('end_win_1'), 76);
     } else if (t < 2.9) {
-      // Snowman princess-carrying Oriental Pearl down!
+      // Snowman princess-carrying Oriental Pearl down toward the target city slot!
       const p = (t - 1.3) / 1.6;
-      const carryY = 140 + p * 380;
-      S.drawSprite(ctx, 'ending_princess_carry', W / 2 - 96, carryY, 192, 128, { time: state.time });
+      const carryX = W / 2 + (pearlCx - W / 2) * p;
+      const carryY = 140 + p * (pearlBaseY - 120 - 140);
+      S.drawSprite(ctx, 'ending_princess_carry', carryX - 96, carryY, 192, 128, { time: state.time });
       drawDialogBox(C.get(isHiddenZZ ? 'end_win_2_zz' : 'end_win_2_sh'), 76);
     } else {
-      // Planted upright right in Zhengzhou (hidden) or Shanghai Lujiazui (normal)!
-      const bounce = t < 3.15 ? Math.sin(((t - 2.9) / 0.25) * Math.PI) * -14 : 0;
-      S.drawSprite(ctx, 'boss_pearl_clean', W / 2 - 58, H - 295 + bounce, 116, 240, { time: state.time });
-      S.drawSprite(ctx, 'player_snowman', W / 2 + 64, H - 122, 50, 66, { time: state.time, cape: true });
-      if (t < 3.5) {
-        S.drawLabel(ctx, isHiddenZZ ? '咔哒！稳稳插在郑州！' : '咔哒！完美归位陆家嘴！', W / 2, H - 315, '#ffd166', 14);
+      // Planted upright right in the reserved spot in Zhengzhou (hidden) or Shanghai Lujiazui (normal)!
+      const slamT = t - 2.9;
+      const slamOffset = slamT < 0.08 ? -26 * (1 - slamT / 0.08) : slamT < 0.28 ? Math.sin(((slamT - 0.08) / 0.2) * Math.PI) * -9 : 0;
+      S.drawSprite(ctx, 'boss_pearl_clean', pearlCx - pearlW / 2, pearlBaseY - pearlH + slamOffset, pearlW, pearlH, { time: state.time });
+      const snowX = isHiddenZZ ? pearlCx + 52 : pearlCx + 56;
+      S.drawSprite(ctx, 'player_snowman', snowX - 24, pearlBaseY - 62, 48, 64, { time: state.time, cape: true });
+      // Expanding ground shockwave ring on impact
+      if (slamT < 0.55) {
+        const ringP = slamT / 0.55;
+        ctx.save();
+        ctx.strokeStyle = `rgba(255, 224, 130, ${(1 - ringP) * 0.85})`;
+        ctx.lineWidth = 4 * (1 - ringP * 0.6);
+        ctx.beginPath();
+        ctx.ellipse(pearlCx, pearlBaseY, 26 + ringP * 92, 8 + ringP * 20, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
       }
+      if (t < 3.65) {
+        S.drawLabel(ctx, isHiddenZZ ? '轰隆！稳稳插在郑州！' : '轰隆！完美归位陆家嘴！', pearlCx, pearlBaseY - pearlH - 18, '#ffd166', 14);
+      }
+    }
+
+    // Impact dust particles
+    for (const pt of state.particles) {
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
+      ctx.fillStyle = pt.color;
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, pt.r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
     }
 
     // Confetti
@@ -1856,6 +1921,7 @@
     const p = state.player;
 
     // Dual gates
+    const C = global.CopyStore;
     for (const g of state.gates) {
       ctx.save();
       if (g.used) ctx.globalAlpha = 0.32;
@@ -1867,10 +1933,31 @@
             : g.type === 'lujiazui'
               ? 'gate_lujiazui'
               : 'prop_fulushou';
-      S.drawSprite(ctx, gSprite, g.x - g.w / 2, g.y - g.h / 2, g.w, g.h, {
-        time: state.time,
-        label: g.type === 'fulushou_gate' ? '福禄寿三件套' : undefined
-      });
+      if (S.hasImage(gSprite)) {
+        // Subtle glowing gate card behind real landmark cutout + crisp bottom label
+        ctx.fillStyle = 'rgba(12, 22, 52, 0.56)';
+        ctx.strokeStyle = g.side === 'left' ? 'rgba(56, 232, 255, 0.78)' : 'rgba(255, 209, 102, 0.85)';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.roundRect(g.x - g.w / 2, g.y - g.h / 2 - 14, g.w, g.h + 26, 14);
+        ctx.fill();
+        ctx.stroke();
+        S.drawSprite(ctx, gSprite, g.x - g.w / 2 + 8, g.y - g.h / 2 - 10, g.w - 16, g.h - 4, { time: state.time });
+        const labelKey =
+          g.type === 'qiuku'
+            ? 'gate_left_label'
+            : g.type === 'coin'
+              ? 'gate_right_label'
+              : g.type === 'lujiazui'
+                ? 'gate2_left_label'
+                : 'gate2_right_label';
+        S.drawLabel(ctx, C.get(labelKey), g.x, g.y + g.h / 2 + 1, '#ffd166', 12);
+      } else {
+        S.drawSprite(ctx, gSprite, g.x - g.w / 2, g.y - g.h / 2, g.w, g.h, {
+          time: state.time,
+          label: g.type === 'fulushou_gate' ? '福禄寿三件套' : undefined
+        });
+      }
       ctx.restore();
     }
 
@@ -1956,13 +2043,13 @@
         ctx.arc(cx, cy - 35, r, 0, Math.PI * 2);
         ctx.fill();
       }
-      S.drawSprite(ctx, 'prop_guangxi_cannon', cx - 42, cy - 48, 84, 96, { time: state.time });
+      S.drawSprite(ctx, 'prop_guangxi_cannon', cx - 58, cy - 46, 116, 92, { time: state.time });
     }
 
     // Player bullets (Snowballs / Peaches / Reflected Homerun Orbs / SWFC Bottle Opener)
     for (const b of state.playerBullets) {
       if (b.kind === 'opener') {
-        S.drawSprite(ctx, 'prop_lujiazui_opener', b.x - 26, b.y - 44, 52, 88, { time: state.time });
+        S.drawSprite(ctx, 'prop_lujiazui_opener', b.x - 28, b.y - 68, 56, 136, { time: state.time });
       } else if (b.kind === 'homerun') {
         ctx.fillStyle = '#38e8ff';
         ctx.beginPath();
@@ -2036,14 +2123,22 @@
         }
       }
 
-      // Fulushou 3 orbiting wingmen (福 / 禄 / 寿)
+      // Fulushou 3 orbiting wingmen (sliced real-photo 福 / 禄 / 寿 gods!)
       if (p.fulushouTimer > 0) {
+        const wingIds = ['prop_fulushou_fu', 'prop_fulushou_lu', 'prop_fulushou_shou'];
         const labels = ['福', '禄', '寿'];
         for (let k = 0; k < 3; k++) {
           const ang = state.time * 3.2 + (k * Math.PI * 2) / 3;
-          const ox = p.x + Math.cos(ang) * 58;
-          const oy = p.y + Math.sin(ang) * 44;
-          S.drawSprite(ctx, 'prop_fulushou', ox - 16, oy - 16, 32, 32, { time: state.time, label: labels[k] });
+          const ox = p.x + Math.cos(ang) * 62;
+          const oy = p.y + Math.sin(ang) * 46;
+          const spId = S.hasImage(wingIds[k]) ? wingIds[k] : 'prop_fulushou';
+          ctx.save();
+          ctx.fillStyle = 'rgba(255, 209, 102, 0.24)';
+          ctx.beginPath();
+          ctx.arc(ox, oy, 26, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+          S.drawSprite(ctx, spId, ox - 20, oy - 36, 40, 72, { time: state.time, label: labels[k] });
         }
       }
 
@@ -2058,7 +2153,20 @@
 
       // Shanghai Tower spinning egg-whisk vortex ahead of Snowman!
       if (p.whiskTimer > 0) {
-        S.drawSprite(ctx, 'prop_lujiazui_whisk', p.x - 56, p.y - 142, 112, 112, { time: state.time });
+        S.drawSprite(ctx, 'prop_lujiazui_whisk', p.x - 62, p.y - 148, 124, 124, { time: state.time });
+      }
+
+      // Jin Mao Tower "Syringe" heal-jab pop beside Snowman during first 2.2s of Lujiazui Trio!
+      if (p.lujiazuiTimer > 6.8 && S.hasImage('prop_lujiazui_jinmao')) {
+        const jabPhase = (9.0 - p.lujiazuiTimer) / 2.2;
+        const jabOffset = Math.sin(Math.min(1, jabPhase * 2.5) * Math.PI) * 14;
+        ctx.save();
+        ctx.globalAlpha = Math.min(1, (p.lujiazuiTimer - 6.8) * 2.2);
+        ctx.translate(p.x + 48 - jabOffset, p.y - 12);
+        ctx.rotate(-0.42);
+        S.drawSprite(ctx, 'prop_lujiazui_jinmao', -18, -56, 36, 112, { time: state.time });
+        ctx.restore();
+        S.drawLabel(ctx, '💉 +2❤️ 超频!', p.x + 56, p.y - 46 - jabPhase * 18, '#72efdd', 12);
       }
 
       // Snowman + CCTV thruster (tilts dynamically with inertial drift!)
@@ -2079,24 +2187,24 @@
 
         // Twin blazing jet cones under Big Pants legs
         const flameLen = 28 + Math.sin(state.time * 42) * 10;
-        for (const lx of [-16, 16]) {
+        for (const lx of [-21, 21]) {
           ctx.fillStyle = 'rgba(56, 232, 255, 0.88)';
           ctx.beginPath();
-          ctx.moveTo(lx - 10, 34);
-          ctx.lineTo(lx + 10, 34);
-          ctx.lineTo(lx, 34 + flameLen + 14);
+          ctx.moveTo(lx - 10, 38);
+          ctx.lineTo(lx + 10, 38);
+          ctx.lineTo(lx, 38 + flameLen + 14);
           ctx.closePath();
           ctx.fill();
           ctx.fillStyle = '#ffffff';
           ctx.beginPath();
-          ctx.moveTo(lx - 5, 34);
-          ctx.lineTo(lx + 5, 34);
-          ctx.lineTo(lx, 34 + flameLen);
+          ctx.moveTo(lx - 5, 38);
+          ctx.lineTo(lx + 5, 38);
+          ctx.lineTo(lx, 38 + flameLen);
           ctx.closePath();
           ctx.fill();
         }
 
-        S.drawSprite(ctx, 'prop_cctv_thruster', -32, -20, 64, 66, {
+        S.drawSprite(ctx, 'prop_cctv_thruster', -38, -32, 76, 84, {
           time: state.time,
           firing: true
         });
@@ -2124,9 +2232,9 @@
         }
 
         ctx.save();
-        ctx.translate(p.x + 18, p.y - 10);
+        ctx.translate(p.x + 16, p.y - 6);
         ctx.rotate(rot);
-        S.drawSprite(ctx, 'prop_canton_tower', -14, -108, 28, 112, { time: state.time });
+        S.drawSprite(ctx, 'prop_canton_tower', -18, -126, 36, 130, { time: state.time });
         ctx.restore();
       }
     }
