@@ -349,6 +349,20 @@ h2 {
   color: #7084ab;
 }
 
+.home-back-link {
+  display: inline-block;
+  margin-top: 10px;
+  font-size: 11px;
+  color: #9bb1d6;
+  text-decoration: none;
+  border-bottom: 1px dashed rgba(155, 177, 214, 0.5);
+}
+
+.home-back-link:hover {
+  color: #ffd166;
+  border-bottom-color: #ffd166;
+}
+
 .stats-grid {
   display: grid;
   grid-template-columns: repeat(3, 1fr);

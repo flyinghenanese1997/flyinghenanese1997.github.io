@@ -2,84 +2,221 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>雪王大战上海滩</title>
-  <link rel="stylesheet" href="style.css?v=20261218c" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>★☆ 北极宅狐狸的个人主页 ☆★</title>
+  <meta name="description" content="北极宅狐狸（小红书：北极圈废宅狐狸）的个人主页。复古土味但零外链秒开，点击畅玩《雪王大战上海滩》。" />
+  <link rel="stylesheet" href="home.css?v=20261218a" />
 </head>
 <body>
-  <div id="app">
-    <div id="stage-wrap">
-      <canvas id="game" width="450" height="800"></canvas>
+  <div class="page-shell">
+    <!-- 顶部施工中横幅 -->
+    <div class="hazard-banner" aria-label="施工中提示">
+      <span class="hazard-text">🚧 本站施工中 · UNDER CONSTRUCTION · 建设进度 1.5% 🚧</span>
+    </div>
 
-      <!-- Top-right quick utility bar -->
-      <div id="top-tools">
-        <button id="btn-mute" class="tool-btn" type="button" title="音效开关">🔊</button>
-        <button id="btn-debug-toggle" class="tool-btn" type="button" title="原型测试快捷栏">🛠️</button>
-      </div>
-
-      <!-- Optional prototype test bar (toggleable, for quick mechanic testing) -->
-      <div id="debug-bar" class="hidden">
-        <button data-debug="canton" type="button">刷广州塔</button>
-        <button data-debug="gates2" type="button">陆家嘴vs福禄寿门</button>
-        <button data-debug="cctv" type="button">刷大裤衩</button>
-        <button data-debug="ult" type="button">满大招</button>
-        <button data-debug="boss" type="button">跳Boss</button>
-        <button data-debug="win_sh" type="button">上海结局</button>
-        <button data-debug="win_zz" type="button">隐藏:郑州结局</button>
-      </div>
-
-      <!-- Touch / Click action buttons during play -->
-      <div id="action-pads" class="hidden">
-        <button id="btn-swing" class="action-btn swing hidden" type="button">
-          <span class="action-icon">🗼</span>
-          <span id="label-swing" class="action-label">挥棒</span>
-        </button>
-        <button id="btn-ult" class="action-btn ult" type="button" disabled>
-          <span class="action-icon">🚀</span>
-          <span id="label-ult" class="action-label">发射神炮</span>
-          <span id="ult-pct" class="ult-pct">0%</span>
-        </button>
-      </div>
-
-      <!-- Skip button during intro -->
-      <button id="btn-skip" class="skip-btn hidden" type="button">跳过 &gt;&gt;</button>
-
-      <!-- Title Overlay -->
-      <div id="overlay-title" class="overlay">
-        <div class="card title-card">
-          <div class="badge">9:16 竖屏空战 · 原型 v0.1</div>
-          <h1 id="text-title">雪王大战上海滩</h1>
-          <p id="text-subtitle" class="subtitle">冰雪王超人紧急出动：从外星人手里救回东方明珠！</p>
-          <div class="hero-preview">
-            <div class="mini-tag snowman">👑 冰雪王超人</div>
-            <div class="mini-vs">VS</div>
-            <div class="mini-tag pearl">🛸 外星改造东方明珠</div>
-          </div>
-          <button id="btn-start" class="primary-btn" type="button">披上披风，出发！</button>
-          <div class="tips">
-            <p id="text-tip-mobile">单指滑动走位 · 自动扔雪球 · 右下角放大招</p>
-            <p id="text-tip-pc">方向键/WASD移动 · 空格挥棒弹反 · K键放神炮</p>
-          </div>
-          <p id="copy-source-note" class="copy-note"></p>
-        </div>
-      </div>
-
-      <!-- End Overlay (Victory / Lose) -->
-      <div id="overlay-end" class="overlay hidden">
-        <div class="card end-card">
-          <div id="end-badge" class="badge">营救简报</div>
-          <h2 id="end-title">可喜可贺！冰雪王超人拯救了郑州东方明珠电视塔！</h2>
-          <p id="end-sub" class="subtitle"></p>
-          <div id="end-stats" class="stats-grid"></div>
-          <button id="btn-retry" class="primary-btn" type="button">再救一次东方明珠</button>
-        </div>
+    <!-- 90 年代经典跑马灯（纯 CSS 实现，兼容手机与微信） -->
+    <div class="marquee-bar" role="region" aria-label="滚动公告">
+      <div class="marquee-track">
+        <span>★★★ 欢迎光临「北极宅狐狸」的个人主页！小红书同名：北极圈废宅狐狸 ★★★ 本站采用 1998 年祖传高饱和度纯手工 HTML 砌成，零外链、无广告、不偷流量 ★★★ 镇站小游戏《雪王大战上海滩》已就绪，猛戳下方大黄按钮即可开玩！！！ ★★★&nbsp;&nbsp;&nbsp;</span>
+        <span aria-hidden="true">★★★ 欢迎光临「北极宅狐狸」的个人主页！小红书同名：北极圈废宅狐狸 ★★★ 本站采用 1998 年祖传高饱和度纯手工 HTML 砌成，零外链、无广告、不偷流量 ★★★ 镇站小游戏《雪王大战上海滩》已就绪，猛戳下方大黄按钮即可开玩！！！ ★★★&nbsp;&nbsp;&nbsp;</span>
       </div>
     </div>
+
+    <!-- 主外框：Windows 95/98 立体斜边框架 -->
+    <main class="outer-frame">
+      <!-- 页头 -->
+      <header class="hero-box">
+        <div class="hero-avatar" aria-hidden="true">
+          <!-- 纯内联像素风北极狐 SVG，零外部图片依赖 -->
+          <svg viewBox="0 0 64 64" width="84" height="84" shape-rendering="crispEdges" role="img">
+            <rect width="64" height="64" fill="#000080" />
+            <rect x="2" y="2" width="60" height="60" fill="#002266" stroke="#00ffff" stroke-width="2" />
+            <!-- 星星点缀 -->
+            <rect x="8" y="8" width="2" height="2" fill="#ffff00" />
+            <rect x="52" y="10" width="2" height="2" fill="#00ff00" />
+            <rect x="54" y="48" width="2" height="2" fill="#ff00ff" />
+            <!-- 耳机头梁 -->
+            <rect x="16" y="14" width="32" height="4" fill="#ff00ff" />
+            <rect x="12" y="18" width="4" height="14" fill="#ff00ff" />
+            <rect x="48" y="18" width="4" height="14" fill="#ff00ff" />
+            <!-- 北极狐耳朵 -->
+            <rect x="18" y="16" width="8" height="8" fill="#ffffff" />
+            <rect x="20" y="18" width="4" height="4" fill="#ff88cc" />
+            <rect x="38" y="16" width="8" height="8" fill="#ffffff" />
+            <rect x="40" y="18" width="4" height="4" fill="#ff88cc" />
+            <!-- 狐狸脑袋 -->
+            <rect x="16" y="24" width="32" height="20" fill="#ffffff" />
+            <rect x="20" y="44" width="24" height="6" fill="#eef8ff" />
+            <rect x="14" y="28" width="2" height="12" fill="#d8eeff" />
+            <rect x="48" y="28" width="2" height="12" fill="#d8eeff" />
+            <!-- 耳罩 -->
+            <rect x="10" y="28" width="6" height="12" fill="#00ffff" />
+            <rect x="48" y="28" width="6" height="12" fill="#00ffff" />
+            <!-- 眼睛和鼻子 -->
+            <rect x="22" y="30" width="4" height="4" fill="#000033" />
+            <rect x="23" y="30" width="1" height="1" fill="#ffffff" />
+            <rect x="38" y="30" width="4" height="4" fill="#000033" />
+            <rect x="39" y="30" width="1" height="1" fill="#ffffff" />
+            <rect x="29" y="36" width="6" height="4" fill="#000033" />
+            <!-- 腮红 -->
+            <rect x="18" y="36" width="4" height="2" fill="#ff66aa" />
+            <rect x="42" y="36" width="4" height="2" fill="#ff66aa" />
+            <!-- 呆萌小嘴 -->
+            <rect x="28" y="42" width="8" height="2" fill="#000033" />
+            <!-- 红色小围巾 -->
+            <rect x="16" y="50" width="32" height="8" fill="#ff2222" />
+            <rect x="20" y="50" width="24" height="2" fill="#ffff00" />
+            <rect x="38" y="54" width="6" height="8" fill="#ff2222" />
+          </svg>
+        </div>
+
+        <div class="hero-copy">
+          <div class="hero-tags">
+            <span class="tag-blink tag-red">★ WELCOME ★</span>
+            <span class="tag-static tag-lime">1998 复古风</span>
+          </div>
+          <h1 class="site-title">北极宅狐狸的个人主页</h1>
+          <p class="site-sub">
+            小红书：<strong class="hl-yellow">北极圈废宅狐狸</strong>
+          </p>
+        </div>
+      </header>
+
+      <div class="rainbow-hr" aria-hidden="true"></div>
+
+      <!-- 个人档案：经典立体斜边表格框 -->
+      <section class="panel" aria-labelledby="sec-profile">
+        <div class="panel-title">
+          <span id="sec-profile">■ 站长小档案</span>
+          <span class="panel-mini">PROFILE.HTM</span>
+        </div>
+        <div class="panel-body">
+          <table class="bevel-table">
+            <tbody>
+              <tr>
+                <th>站长昵称</th>
+                <td>北极宅狐狸</td>
+              </tr>
+              <tr>
+                <th>小红书号</th>
+                <td><span class="hl-cyan">北极圈废宅狐狸</span></td>
+              </tr>
+              <tr>
+                <th>常驻坐标</th>
+                <td>北极圈冰箱深处（Wi-Fi 满格）</td>
+              </tr>
+              <tr>
+                <th>今日状态</th>
+                <td>躺平、喝冰饮、瞎写点离谱小游戏</td>
+              </tr>
+              <tr>
+                <th>页面特色</th>
+                <td>高饱和配色 · 纯本地 HTML+CSS · <span class="hl-lime">零外部 CDN</span></td>
+              </tr>
+              <tr>
+                <th>最佳浏览</th>
+                <td>IE 5.0 / 手机 / 电脑 / 微信都能正常开</td>
+              </tr>
+              <tr>
+                <th>最后更新</th>
+                <td>2026 年 12 月 18 日</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <div class="neon-dots" aria-hidden="true">◆ ◇ ◆ ◇ ◆ ◇ ◆ ◇ ◆ ◇ ◆ ◇ ◆</div>
+
+      <!-- 唯一游戏入口：《雪王大战上海滩》 -->
+      <section class="panel panel-game" aria-labelledby="sec-game">
+        <div class="panel-title panel-title-hot">
+          <span id="sec-game">★ 镇站小游戏（当前唯一入口）</span>
+          <span class="hot-blink">HOT!</span>
+        </div>
+        <div class="panel-body game-card">
+          <div class="game-top">
+            <div class="game-badge-row">
+              <span class="chip chip-yellow">9:16 竖屏弹幕空战</span>
+              <span class="chip chip-cyan">原型 v0.1</span>
+              <span class="chip chip-magenta">零外链秒开</span>
+            </div>
+            <h2 class="game-title">《雪王大战上海滩》</h2>
+            <p class="game-desc">
+              冰雪王超人紧急出动！挥起广州塔当球棒、背上大裤衩开超音速，穿过苏州大秋裤与沈阳大铜钱，从外星人手里抢回东方明珠！
+            </p>
+            <ul class="game-features">
+              <li>✅ 手机单指滑动 / 电脑键盘均能玩</li>
+              <li>✅ 内置 BGM 与满屏滚动弹幕</li>
+              <li>✅ 常规 / 隐藏双结局等你自己撞出来</li>
+            </ul>
+          </div>
+
+          <div class="game-cta-wrap">
+            <a class="play-btn" href="./snowking/">
+              ▶ 点击进入《雪王大战上海滩》开玩！
+            </a>
+            <div class="game-path-hint">直达路径：/snowking/</div>
+          </div>
+        </div>
+      </section>
+
+      <div class="rainbow-hr" aria-hidden="true"></div>
+
+      <!-- 复古访客计数器 + 施工中说明 -->
+      <section class="bottom-grid">
+        <div class="counter-box">
+          <div class="counter-label">【复古电子访客计数器】</div>
+          <div class="counter-line">
+            您是第
+            <span id="visitor-count" class="odometer">001997</span>
+            位误入本主页的访客
+          </div>
+          <div class="counter-note">（纯本地计数 · 刷新可+1 · 绝不联网）</div>
+        </div>
+
+        <div class="wip-box">
+          <div class="wip-badge">🚧 施工中 🚧</div>
+          <p class="wip-text">
+            本破站还在纯手工砌砖中，别的栏目暂未开放，先点上面玩《雪王大战上海滩》吧！
+          </p>
+        </div>
+      </section>
+
+      <!-- 经典 88x31 复古小徽章（纯 CSS） -->
+      <div class="badge-wall" aria-label="复古站点徽章">
+        <span class="mini-8831 b-blue">纯手工 HTML</span>
+        <span class="mini-8831 b-green">零 CDN 依赖</span>
+        <span class="mini-8831 b-magenta">高饱和护眼</span>
+        <span class="mini-8831 b-yellow">手机也能看</span>
+        <span class="mini-8831 b-red">微信可直开</span>
+        <span class="mini-8831 b-cyan">土味但能用</span>
+      </div>
+
+      <!-- 页脚 -->
+      <footer class="site-footer">
+        <div class="footer-rule"></div>
+        <p>© 2026 北极宅狐狸 · 小红书：北极圈废宅狐狸 · flyinghenanese1997</p>
+        <p class="footer-sub">Powered by 记事本 + 咖啡因 + 1998 年审美遗产</p>
+      </footer>
+    </main>
   </div>
 
-  <script src="src/copy.js?v=20261218c"></script>
-  <script src="src/sprites.js?v=20261218c"></script>
-  <script src="src/audio.js?v=20261218c"></script>
-  <script src="src/game.js?v=20261218c"></script>
+  <script>
+    (function () {
+      try {
+        var key = 'arctic_fox_local_hits_v1';
+        var base = 1997;
+        var current = parseInt(window.localStorage.getItem(key), 10);
+        if (!isFinite(current) || current < base) current = base;
+        current += 1;
+        window.localStorage.setItem(key, String(current));
+        var el = document.getElementById('visitor-count');
+        if (el) el.textContent = String(current).padStart(6, '0');
+      } catch (_err) {
+        // 隐私模式禁用 localStorage 时保持默认静态数字
+      }
+    })();
+  </script>
 </body>
 </html>

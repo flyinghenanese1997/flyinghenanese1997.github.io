@@ -1,22 +1,21 @@
-# 雪王大战上海滩（9:16 竖屏空战 MVP 原型）
+# 北极宅狐狸个人主页 & 《雪王大战上海滩》
 
-纯前端零构建 HTML5 Canvas 原型。
+纯静态零构建、零外部 CDN 依赖站点。
 
-## 本地运行
-推荐开本地静态服务（可实时读取 `data/copy.txt` 文案改动）：
+## 目录结构
+- `/`（`index.html`、`home.css`）：北极宅狐狸（小红书：北极圈废宅狐狸）的 90 年代复古个人主页
+- `/snowking/`（`snowking/index.html`、`style.css`、`src/`、`data/`、`assets/`）：9:16 竖屏弹幕空战小游戏《雪王大战上海滩》
+
+## 本地预览
+启动零依赖本地预览服务（自动兼容 `/snowking` → 301 `/snowking/`，并支持实时读取 `snowking/data/copy.txt`）：
 
 ```powershell
-python -m http.server 8765
-# 浏览器打开 http://localhost:8765
+node dev-server.js
+# 个人主页：http://127.0.0.1:8765/
+# 小游戏：  http://127.0.0.1:8765/snowking/
 ```
 
-也可直接双击 `index.html` 预览（此时自动回退内置默认文案）。
-
-## 自定义文案
-直接编辑 [`data/copy.txt`](data/copy.txt) 中等号右侧的文字，保存后刷新页面即可生效（保持左侧 ID 不变）。
-
-## 替换地标与角色图片
-把透明底 PNG 按文件名放进 `assets/sprites/`（清单见 [`assets/sprites/README.txt`](assets/sprites/README.txt)），刷新即自动替换占位方块。
-
-## 测试快捷栏
-游戏右上角点 🛠️ 图标，可一键测试：刷广州塔、刷福禄寿（寿桃）、发射阿姆斯特朗回旋加速炮、直跳东方明珠 Boss、直接预览郑州结局。
+## 自定义《雪王大战上海滩》文案与素材
+- 文案与弹幕池：编辑 [`snowking/data/copy.txt`](snowking/data/copy.txt) 中等号右侧文字，保存刷新即生效（保持左侧 ID 不变）。
+- 图片与音频素材：按 [`snowking/assets/sprites/README.txt`](snowking/assets/sprites/README.txt) 文件名放入 `snowking/assets/sprites/` 或 `snowking/assets/audio/`。
+- 测试快捷栏：游戏右上角点 🛠️ 图标可快速测试道具、Boss 与双结局。
