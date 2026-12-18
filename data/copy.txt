@@ -12,7 +12,7 @@
 ui_title = 雪王大战上海滩
 ui_subtitle = 冰雪王超人紧急出动：从外星人手里救回东方明珠！
 ui_start_btn = 披上披风，出发！
-ui_tip_mobile = 单指滑动/📱倾斜走位 · 自动扔雪球 · 右下角放大招
+ui_tip_mobile = 单指滑动走位 · 自动扔雪球 · 右下角放大招
 ui_tip_pc = 方向键/WASD移动 · 空格挥棒弹反 · K键放神炮
 ui_btn_swing = 挥棒
 ui_btn_ult = 发射神炮
@@ -32,7 +32,7 @@ comic_4_cap = 突发事件!!
 comic_4_say = 咦——弄啥嘞？！不好啦，东方明珠电视塔叫外星人抓走啦！
 comic_4_sfx = ZAP!! 嗖—!
 
-comic_tap_hint = 点击画面下一格 · 右下角跳过
+comic_tap_hint = 点击画面或右下角按钮切下一格
 
 # --- 2.5 外滩起飞小动画（紧接四格漫画后，无缝切入开战） ---
 intro_launch_1 = 不好啦，东方明珠电视塔叫外星人抓走啦！
@@ -47,7 +47,7 @@ banner_fulushou_sub = 回血 + 变金币 + 雪球升级扔大寿桃！
 banner_lujiazui_title = 【陆家嘴亲友团】三件套全军出击！
 banner_lujiazui_sub = 打蛋器清弹 + 开瓶器破防 + 注射器回血超频！
 banner_cctv_title = 【北京驰援】大裤衩推进器点火！
-banner_cctv_sub = 双裤管喷蓝火超音速加速，霸体撞飞外星怪！
+banner_cctv_sub = 双裤管喷蓝火超音速狂飙！射速翻倍 + 强惯性漂移撞飞外星怪！
 banner_guangxi_title = 【广西神秘驰援】回旋加速大厦就位！
 banner_guangxi_sub = 全体起立！准备释放终极宇宙神炮！
 banner_gates_title = 【跨省补给站】二选一穿门强化！
@@ -194,7 +194,7 @@ dm_win_sh_1 = 成功把东方明珠安全送回上海陆家嘴了！！
 dm_win_sh_2 = 陆家嘴三件套感动哭了：兄弟你终于回来了！
 dm_win_sh_3 = 上海人民发来贺电！！
 dm_win_sh_4 = 冰雪王超人公主抱太帅了！
-dm_win_sh_5 = 听说无伤加福禄寿还有离谱隐藏结局？？
+dm_win_sh_5 = 外滩游客全都看呆了哈哈哈
 dm_win_sh_6 = 外滩夜景恢复和平啦！
 dm_win_sh_7 = 6666666
 dm_win_sh_8 = wwwwwww
@@ -214,9 +214,7 @@ end_win_title_zz = 可喜可贺！冰雪王超人拯救了郑州东方明珠电�
 end_win_badge_zz = 🏆 隐藏结局解锁 · 无伤通关 + 福禄寿三件套
 end_win_2_sh = 冰雪王超人一个公主抱稳稳接住电视塔，完美插回上海陆家嘴原底座！
 end_win_title_sh = 可喜可贺！冰雪王超人把东方明珠安全送回了上海！
-end_win_badge_sh = 普通结局 · 上海滩恢复和平
-end_win_hint_hidden = 隐藏结局线索：选择「福禄寿三件套」并全程无伤通关
-end_win_thanks = 跨省驰援鸣谢：上海陆家嘴三件套 · 河北福禄寿 · 北京大裤衩 · 广东广州塔 · 江苏大秋裤 · 辽宁大铜钱 · 广西神秘大厦
+end_win_badge_sh = 营救成功 · 上海滩恢复和平
 end_win_retry = 再救一次东方明珠
 
 end_lose_title = 冰雪王超人融化了……

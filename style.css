@@ -94,12 +94,6 @@ html, body {
   transform: scale(0.94);
 }
 
-.tool-btn.active {
-  border-color: var(--accent-cyan);
-  background: rgba(56, 232, 255, 0.28);
-  box-shadow: 0 0 12px rgba(56, 232, 255, 0.5);
-}
-
 /* Prototype test bar */
 #debug-bar {
   position: absolute;
@@ -378,12 +372,4 @@ h2 {
   font-size: 10px;
   color: #9cb3db;
   margin-top: 2px;
-}
-
-.thanks {
-  margin: 0 0 14px;
-  font-size: 11px;
-  color: #cfe0ff;
-  line-height: 1.55;
-  white-space: pre-line;
 }

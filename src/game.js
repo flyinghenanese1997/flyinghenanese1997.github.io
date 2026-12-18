@@ -12,7 +12,6 @@
   const btnRetry = document.getElementById('btn-retry');
   const btnSkip = document.getElementById('btn-skip');
   const btnMute = document.getElementById('btn-mute');
-  const btnTilt = document.getElementById('btn-tilt');
   const btnDebugToggle = document.getElementById('btn-debug-toggle');
   const debugBar = document.getElementById('debug-bar');
   const actionPads = document.getElementById('action-pads');
@@ -49,76 +48,7 @@
 
   // Input state
   const keys = {};
-  const pointer = { active: false, lastX: 0, lastY: 0 };
-  const tilt = {
-    enabled: false,
-    listenerBound: false,
-    calibrated: false,
-    hasData: false,
-    baseGamma: 0,
-    baseBeta: 45,
-    gx: 0,
-    gy: 0
-  };
-
-  function onDeviceOrientation(e) {
-    if (!tilt.enabled || e.gamma == null || e.beta == null) return;
-    if (!tilt.calibrated) {
-      tilt.baseGamma = e.gamma;
-      tilt.baseBeta = e.beta;
-      tilt.calibrated = true;
-    }
-    const deadzone = 3;
-    const rawX = e.gamma - tilt.baseGamma;
-    const rawY = e.beta - tilt.baseBeta;
-
-    const normX = Math.abs(rawX) < deadzone ? 0 : Math.max(-1, Math.min(1, (rawX - Math.sign(rawX) * deadzone) / 22));
-    const normY = Math.abs(rawY) < deadzone ? 0 : Math.max(-1, Math.min(1, (rawY - Math.sign(rawY) * deadzone) / 18));
-
-    // Smooth low-pass filter to eliminate hand jitter
-    tilt.gx += (normX - tilt.gx) * 0.28;
-    tilt.gy += (normY - tilt.gy) * 0.28;
-    tilt.hasData = true;
-  }
-
-  async function toggleTiltControl() {
-    if (tilt.enabled) {
-      tilt.enabled = false;
-      tilt.gx = 0;
-      tilt.gy = 0;
-      btnTilt.classList.remove('active');
-      pushDanmaku('已关闭手机倾斜操控', '#cfe0ff', 15);
-      return;
-    }
-
-    if (typeof window.DeviceOrientationEvent === 'undefined') {
-      pushDanmaku('当前设备不支持重力倾斜感应', '#ff8fab', 15);
-      return;
-    }
-
-    try {
-      if (typeof window.DeviceOrientationEvent.requestPermission === 'function') {
-        const res = await window.DeviceOrientationEvent.requestPermission();
-        if (res !== 'granted') {
-          pushDanmaku('未获授权（iOS 需在 HTTPS 下允许动作与方向）', '#ff8fab', 15);
-          return;
-        }
-      }
-      if (!tilt.listenerBound) {
-        window.addEventListener('deviceorientation', onDeviceOrientation);
-        tilt.listenerBound = true;
-      }
-      tilt.enabled = true;
-      tilt.calibrated = false;
-      tilt.hasData = false;
-      tilt.gx = 0;
-      tilt.gy = 0;
-      btnTilt.classList.add('active');
-      pushDanmaku('倾斜操控已开启！已按当前握姿校准零点', '#38e8ff', 15);
-    } catch (_err) {
-      pushDanmaku('倾斜授权失败（需 HTTPS 页面）', '#ff8fab', 15);
-    }
-  }
+  const pointer = { active: false, lastX: 0, lastY: 0, targetX: W / 2, targetY: H - 140 };
 
   // Game state
   const state = {
@@ -182,10 +112,17 @@
     state.scriptFlags = {};
     state.spawnTimer = 0.6;
     state.endCardShown = false;
+    pointer.active = false;
+    pointer.targetX = W / 2;
+    pointer.targetY = H - 140;
 
     state.player = {
       x: W / 2,
       y: H - 140,
+      vx: 0,
+      vy: 0,
+      tiltAngle: 0,
+      afterimages: [],
       w: 48,
       h: 64,
       speed: 310,
@@ -560,7 +497,6 @@
     document.getElementById('end-badge').textContent = '营救中断';
     document.getElementById('end-title').textContent = C.get('end_lose_title');
     document.getElementById('end-sub').textContent = C.get('end_lose_sub');
-    document.getElementById('end-thanks').textContent = '';
     document.getElementById('btn-retry').textContent = C.get('end_lose_retry');
     renderStats();
     overlayEnd.classList.remove('hidden');
@@ -588,9 +524,6 @@
     document.getElementById('end-badge').textContent = C.get(isHiddenZZ ? 'end_win_badge_zz' : 'end_win_badge_sh');
     document.getElementById('end-title').textContent = C.get(isHiddenZZ ? 'end_win_title_zz' : 'end_win_title_sh');
     document.getElementById('end-sub').textContent = C.get(isHiddenZZ ? 'end_win_2_zz' : 'end_win_2_sh');
-    document.getElementById('end-thanks').textContent = isHiddenZZ
-      ? C.get('end_win_thanks')
-      : `${C.get('end_win_thanks')}\n${C.get('end_win_hint_hidden')}`;
     document.getElementById('btn-retry').textContent = C.get('end_win_retry');
     renderStats();
     overlayEnd.classList.remove('hidden');
@@ -696,16 +629,17 @@
       state.shake = Math.max(0, state.shake - dt * 28);
     }
 
-    // Background scroll elements
+    // Background scroll elements (warp speed during CCTV Big Pants rocket boost!)
+    const warpMult = state.player && state.player.cctvTimer > 0 && (state.mode === 'ASCENT' || state.mode === 'BOSS') ? 3.2 : 1.0;
     for (const s of stars) {
-      s.y += s.speed * dt;
+      s.y += s.speed * warpMult * dt;
       if (s.y > H) {
         s.y = -4;
         s.x = Math.random() * W;
       }
     }
     for (const c of clouds) {
-      c.y += c.speed * dt;
+      c.y += c.speed * warpMult * dt;
       if (c.y > H + 40) {
         c.y = -50;
         c.x = Math.random() * W;
@@ -807,18 +741,13 @@
 
   function updatePlayer(dt) {
     const p = state.player;
+    const isCctv = p.cctvTimer > 0;
     let dx = 0;
     let dy = 0;
     if (keys['ArrowLeft'] || keys['KeyA']) dx -= 1;
     if (keys['ArrowRight'] || keys['KeyD']) dx += 1;
     if (keys['ArrowUp'] || keys['KeyW']) dy -= 1;
     if (keys['ArrowDown'] || keys['KeyS']) dy += 1;
-
-    // Mobile tilt movement (when enabled and finger is not actively dragging)
-    if (tilt.enabled && tilt.hasData && !pointer.active) {
-      dx += tilt.gx * 1.15;
-      dy += tilt.gy * 1.05;
-    }
 
     // Standard Gamepad API support (Kibodo ready)
     const pads = navigator.getGamepads ? navigator.getGamepads() : [];
@@ -834,21 +763,85 @@
       }
     }
 
-    if (dx !== 0 || dy !== 0) {
-      const len = Math.hypot(dx, dy);
-      const boost = p.cctvTimer > 0 ? 1.48 : 1.0;
-      p.x += (dx / Math.max(1, len)) * p.speed * boost * dt;
-      p.y += (dy / Math.max(1, len)) * p.speed * boost * dt;
+    // Inertial flight physics: normal flight has smooth momentum;
+    // CCTV Big Pants cranks thrust way up & drops air damping so Snowman rockets and drifts hard!
+    const maxSpeed = p.speed * (isCctv ? 1.95 : 1.0);
+    const hasDirInput = dx !== 0 || dy !== 0;
+
+    if (pointer.active && !hasDirInput) {
+      // Spring-damper toward finger target: responsive normally, wild low-damping rocket drift during CCTV!
+      const stiffness = isCctv ? 112 : 76;
+      const damping = isCctv ? 4.1 : 10.2;
+      const ax = (pointer.targetX - p.x) * stiffness - p.vx * damping;
+      const ay = (pointer.targetY - p.y) * stiffness - p.vy * damping;
+      p.vx += ax * dt;
+      p.vy += ay * dt;
+      const curSpd = Math.hypot(p.vx, p.vy);
+      const cap = maxSpeed * 1.45;
+      if (curSpd > cap) {
+        p.vx = (p.vx / curSpd) * cap;
+        p.vy = (p.vy / curSpd) * cap;
+      }
+    } else if (hasDirInput) {
+      const len = Math.max(1, Math.hypot(dx, dy));
+      const nx = dx / len;
+      const ny = dy / len;
+      const accel = isCctv ? 2150 : 1350;
+      const drag = isCctv ? 1.75 : 4.2;
+      p.vx += (nx * accel - p.vx * drag) * dt;
+      p.vy += (ny * accel - p.vy * drag) * dt;
+      const curSpd = Math.hypot(p.vx, p.vy);
+      if (curSpd > maxSpeed) {
+        p.vx = (p.vx / curSpd) * maxSpeed;
+        p.vy = (p.vy / curSpd) * maxSpeed;
+      }
+    } else {
+      // Coasting inertia when input is released (much slipperier during CCTV boost!)
+      const coastDrag = isCctv ? 1.7 : 5.2;
+      const factor = Math.exp(-coastDrag * dt);
+      p.vx *= factor;
+      p.vy *= factor;
+      if (Math.abs(p.vx) < 4) p.vx = 0;
+      if (Math.abs(p.vy) < 4) p.vy = 0;
     }
 
-    p.x = Math.max(28, Math.min(W - 28, p.x));
-    p.y = Math.max(90, Math.min(H - 56, p.y));
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+
+    // Boundary clamp (with minor rocket rebound during CCTV boost!)
+    const bounce = isCctv ? -0.32 : 0;
+    if (p.x < 28) {
+      p.x = 28;
+      if (isCctv && Math.abs(p.vx) > 220) spawnParticles(p.x, p.y, '#38e8ff', 6, 130);
+      p.vx *= bounce;
+    } else if (p.x > W - 28) {
+      p.x = W - 28;
+      if (isCctv && Math.abs(p.vx) > 220) spawnParticles(p.x, p.y, '#38e8ff', 6, 130);
+      p.vx *= bounce;
+    }
+    if (p.y < 90) {
+      p.y = 90;
+      p.vy *= bounce;
+    } else if (p.y > H - 56) {
+      p.y = H - 56;
+      p.vy *= bounce;
+    }
+
+    // Visual banking angle follows horizontal velocity
+    const targetTilt = Math.max(-0.38, Math.min(0.38, (p.vx / 480) * (isCctv ? 0.42 : 0.26)));
+    p.tiltAngle += (targetTilt - p.tiltAngle) * Math.min(1, dt * 12);
+
+    // Update supersonic afterimages
+    for (let i = p.afterimages.length - 1; i >= 0; i--) {
+      p.afterimages[i].life -= dt;
+      if (p.afterimages[i].life <= 0) p.afterimages.splice(i, 1);
+    }
 
     if (p.invuln > 0) p.invuln -= dt;
     if (p.swingAnim > 0) p.swingAnim -= dt;
 
-    // Passive ult drip (faster during CCTV twin-jet boost!)
-    p.ultCharge = Math.min(100, p.ultCharge + dt * (p.cctvTimer > 0 ? 5.2 : 2.2));
+    // Passive ult drip (much faster during CCTV twin-jet boost!)
+    p.ultCharge = Math.min(100, p.ultCharge + dt * (isCctv ? 7.5 : 2.2));
 
     // Fulushou timer
     if (p.fulushouTimer > 0) {
@@ -879,14 +872,27 @@
       }
     }
 
-    // CCTV Big Pants thruster timer + twin blue exhaust particles
+    // CCTV Big Pants thruster timer + blazing twin exhaust + afterimages
     if (p.cctvTimer > 0) {
       p.cctvTimer -= dt;
-      if (Math.random() < 0.75) {
-        state.particles.push(
-          { x: p.x - 16, y: p.y + 38, vx: -15 + Math.random() * 30, vy: 220 + Math.random() * 90, r: 3.5, color: '#38e8ff', life: 0.22, maxLife: 0.22 },
-          { x: p.x + 16, y: p.y + 38, vx: -15 + Math.random() * 30, vy: 220 + Math.random() * 90, r: 3.5, color: '#ffffff', life: 0.22, maxLife: 0.22 }
-        );
+      if (p.afterimages.length < 8 && Math.random() < 0.65) {
+        p.afterimages.push({ x: p.x, y: p.y, tilt: p.tiltAngle, life: 0.2, maxLife: 0.2 });
+      }
+      state.particles.push(
+        { x: p.x - 16, y: p.y + 40, vx: -25 + Math.random() * 50 - p.vx * 0.15, vy: 310 + Math.random() * 140, r: 5 + Math.random() * 2.5, color: '#38e8ff', life: 0.28, maxLife: 0.28 },
+        { x: p.x + 16, y: p.y + 40, vx: -25 + Math.random() * 50 - p.vx * 0.15, vy: 310 + Math.random() * 140, r: 5 + Math.random() * 2.5, color: '#ffffff', life: 0.24, maxLife: 0.24 }
+      );
+      if (Math.random() < 0.5) {
+        state.particles.push({
+          x: p.x + (Math.random() < 0.5 ? -16 : 16),
+          y: p.y + 46,
+          vx: -30 + Math.random() * 60,
+          vy: 380 + Math.random() * 120,
+          r: 4,
+          color: '#ffd166',
+          life: 0.2,
+          maxLife: 0.2
+        });
       }
     }
 
@@ -899,30 +905,31 @@
       }
     }
 
-    // Auto-fire snowballs (or big peaches during Fulushou "寿" buff; rapid overclock during Lujiazui syringe!)
+    // Auto-fire snowballs (or big peaches during Fulushou "寿" buff; rapid overclock during Lujiazui/CCTV!)
     p.fireCd -= dt;
     if (p.fireCd <= 0) {
       const isPeach = p.fulushouTimer > 0;
       let baseCd = isPeach ? 0.16 : 0.19;
       if (p.lujiazuiTimer > 0) baseCd *= 0.62;
-      if (p.cctvTimer > 0) baseCd *= 0.75;
+      if (p.cctvTimer > 0) baseCd *= 0.48;
       p.fireCd = baseCd;
       const dmg = isPeach ? 10 : 5;
       const r = isPeach ? 12 : 7;
       const kind = isPeach ? 'peach' : 'snowball';
+      const spdMult = p.cctvTimer > 0 ? 1.35 : 1.0;
 
       if (p.fireLevel === 1) {
-        state.playerBullets.push({ x: p.x, y: p.y - 30, vx: 0, vy: -560, r, damage: dmg, kind });
+        state.playerBullets.push({ x: p.x, y: p.y - 30, vx: 0, vy: -560 * spdMult, r, damage: dmg, kind });
       } else if (p.fireLevel === 2) {
         state.playerBullets.push(
-          { x: p.x - 14, y: p.y - 26, vx: -18, vy: -560, r, damage: dmg, kind },
-          { x: p.x + 14, y: p.y - 26, vx: 18, vy: -560, r, damage: dmg, kind }
+          { x: p.x - 14, y: p.y - 26, vx: -18, vy: -560 * spdMult, r, damage: dmg, kind },
+          { x: p.x + 14, y: p.y - 26, vx: 18, vy: -560 * spdMult, r, damage: dmg, kind }
         );
       } else {
         state.playerBullets.push(
-          { x: p.x, y: p.y - 32, vx: 0, vy: -580, r, damage: dmg, kind },
-          { x: p.x - 16, y: p.y - 24, vx: -75, vy: -550, r, damage: dmg, kind },
-          { x: p.x + 16, y: p.y - 24, vx: 75, vy: -550, r, damage: dmg, kind }
+          { x: p.x, y: p.y - 32, vx: 0, vy: -580 * spdMult, r, damage: dmg, kind },
+          { x: p.x - 16, y: p.y - 24, vx: -75, vy: -550 * spdMult, r, damage: dmg, kind },
+          { x: p.x + 16, y: p.y - 24, vx: 75, vy: -550 * spdMult, r, damage: dmg, kind }
         );
       }
 
@@ -1207,12 +1214,14 @@
         });
       }
 
-      // Collision with player (CCTV thruster grants ramming armor against minions!)
-      if (Math.hypot(e.x - state.player.x, e.y - state.player.y) < 36) {
+      // Collision with player (CCTV thruster grants enlarged ramming shockwave against minions!)
+      const ramRadius = state.player.cctvTimer > 0 ? 52 : 36;
+      if (Math.hypot(e.x - state.player.x, e.y - state.player.y) < ramRadius) {
         if (state.player.cctvTimer > 0) {
-          state.score += Math.round(150 * state.scoreMult);
-          state.shake = Math.max(state.shake, 4);
-          spawnParticles(e.x, e.y, '#38e8ff', 14, 200);
+          state.score += Math.round(200 * state.scoreMult);
+          state.shake = Math.max(state.shake, 6);
+          spawnParticles(e.x, e.y, '#38e8ff', 22, 260);
+          spawnParticles(e.x, e.y, '#ffffff', 10, 180);
         } else {
           damagePlayer();
         }
@@ -1994,6 +2003,37 @@
 
     // Player + Fulushou 3 orbiting wingmen + Guangzhou Tower bat
     if (p) {
+      // CCTV Big Pants supersonic wind streaks across the whole viewport!
+      if (p.cctvTimer > 0) {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(56, 232, 255, 0.35)';
+        ctx.lineWidth = 2;
+        for (let i = 0; i < 14; i++) {
+          const sx = ((i * 73 + Math.floor(state.time * 12) * 19) % (W - 20)) + 10;
+          const sy = ((state.time * 1150 + i * 97) % (H + 140)) - 100;
+          const slen = 48 + (i % 4) * 22;
+          ctx.beginPath();
+          ctx.moveTo(sx, sy);
+          ctx.lineTo(sx, sy + slen);
+          ctx.stroke();
+        }
+        ctx.restore();
+
+        // Cyan supersonic afterimage trail
+        for (const af of p.afterimages) {
+          const alpha = Math.max(0, (af.life / af.maxLife) * 0.38);
+          ctx.save();
+          ctx.globalAlpha = alpha;
+          ctx.translate(af.x, af.y);
+          ctx.rotate(af.tilt);
+          ctx.fillStyle = '#38e8ff';
+          ctx.beginPath();
+          ctx.ellipse(0, 0, p.w * 0.48, p.h * 0.48, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+      }
+
       // Fulushou 3 orbiting wingmen (福 / 禄 / 寿)
       if (p.fulushouTimer > 0) {
         const labels = ['福', '禄', '寿'];
@@ -2014,25 +2054,56 @@
         ctx.stroke();
       }
 
-      // CCTV "Big Pants" twin-jet thruster strapped behind Snowman!
-      if (p.cctvTimer > 0) {
-        S.drawSprite(ctx, 'prop_cctv_thruster', p.x - 32, p.y - 20, 64, 66, {
-          time: state.time,
-          firing: true
-        });
-      }
-
       // Shanghai Tower spinning egg-whisk vortex ahead of Snowman!
       if (p.whiskTimer > 0) {
         S.drawSprite(ctx, 'prop_lujiazui_whisk', p.x - 56, p.y - 142, 112, 112, { time: state.time });
       }
 
-      // Snowman
+      // Snowman + CCTV thruster (tilts dynamically with inertial drift!)
       ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.rotate(p.tiltAngle || 0);
+
+      // CCTV "Big Pants" twin-jet thruster + supersonic shock-cone strapped behind Snowman!
+      if (p.cctvTimer > 0) {
+        // Mach shock-cone glow ahead of Snowman
+        ctx.save();
+        ctx.strokeStyle = 'rgba(56, 232, 255, 0.88)';
+        ctx.lineWidth = 3.5;
+        ctx.beginPath();
+        ctx.arc(0, -10, 44 + Math.sin(state.time * 24) * 3, Math.PI * 1.12, Math.PI * 1.88);
+        ctx.stroke();
+        ctx.restore();
+
+        // Twin blazing jet cones under Big Pants legs
+        const flameLen = 28 + Math.sin(state.time * 42) * 10;
+        for (const lx of [-16, 16]) {
+          ctx.fillStyle = 'rgba(56, 232, 255, 0.88)';
+          ctx.beginPath();
+          ctx.moveTo(lx - 10, 34);
+          ctx.lineTo(lx + 10, 34);
+          ctx.lineTo(lx, 34 + flameLen + 14);
+          ctx.closePath();
+          ctx.fill();
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath();
+          ctx.moveTo(lx - 5, 34);
+          ctx.lineTo(lx + 5, 34);
+          ctx.lineTo(lx, 34 + flameLen);
+          ctx.closePath();
+          ctx.fill();
+        }
+
+        S.drawSprite(ctx, 'prop_cctv_thruster', -32, -20, 64, 66, {
+          time: state.time,
+          firing: true
+        });
+      }
+
       if (p.invuln > 0 && Math.floor(state.time * 16) % 2 === 0) {
         ctx.globalAlpha = 0.4;
       }
-      S.drawSprite(ctx, 'player_snowman', p.x - p.w / 2, p.y - p.h / 2, p.w, p.h, { time: state.time, cape: true });
+      S.drawSprite(ctx, 'player_snowman', -p.w / 2, -p.h / 2, p.w, p.h, { time: state.time, cape: true });
       ctx.restore();
 
       // Guangzhou Tower Baseball Bat!
@@ -2109,7 +2180,7 @@
       buffY += 18;
     }
     if (p.cctvTimer > 0) {
-      S.drawLabel(ctx, `🚀 大裤衩推进 ${p.cctvTimer.toFixed(1)}s`, 84, buffY, '#38e8ff', 12);
+      S.drawLabel(ctx, `🚀 大裤衩超音速(高惯性!) ${p.cctvTimer.toFixed(1)}s`, 114, buffY, '#38e8ff', 12);
     }
 
     // Ascent progress bar or Boss HP bar
@@ -2221,6 +2292,10 @@
     pointer.active = true;
     pointer.lastX = pos.x;
     pointer.lastY = pos.y;
+    if (state.player) {
+      pointer.targetX = state.player.x;
+      pointer.targetY = state.player.y;
+    }
     canvas.setPointerCapture(e.pointerId);
   });
 
@@ -2228,8 +2303,9 @@
     if (!pointer.active || !state.player) return;
     if (state.mode !== 'ASCENT' && state.mode !== 'BOSS') return;
     const pos = getCanvasPos(e.clientX, e.clientY);
-    state.player.x += pos.x - pointer.lastX;
-    state.player.y += pos.y - pointer.lastY;
+    const dragMult = state.player.cctvTimer > 0 ? 1.55 : 1.0;
+    pointer.targetX = Math.max(28, Math.min(W - 28, pointer.targetX + (pos.x - pointer.lastX) * dragMult));
+    pointer.targetY = Math.max(90, Math.min(H - 56, pointer.targetY + (pos.y - pointer.lastY) * dragMult));
     pointer.lastX = pos.x;
     pointer.lastY = pos.y;
   });
@@ -2269,7 +2345,14 @@
 
   btnStart.addEventListener('click', startPlay);
   btnRetry.addEventListener('click', startPlay);
-  btnSkip.addEventListener('click', finishIntro);
+  btnSkip.addEventListener('click', () => {
+    global.SoundFX.unlock();
+    if (state.mode === 'INTRO') {
+      advanceComicPanel();
+    } else if (state.mode === 'INTRO_LAUNCH') {
+      finishIntro();
+    }
+  });
   btnSwing.addEventListener('click', triggerSwing);
   btnUlt.addEventListener('click', triggerUlt);
 
@@ -2278,8 +2361,6 @@
     global.SoundFX.setMuted(next);
     btnMute.textContent = next ? '🔇' : '🔊';
   });
-
-  btnTilt.addEventListener('click', toggleTiltControl);
 
   btnDebugToggle.addEventListener('click', () => {
     debugBar.classList.toggle('hidden');

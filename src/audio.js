@@ -97,8 +97,8 @@
       customAudio[name].failed = true;
     }
   }
-  probeCustomTrack('yeshanghai', './assets/audio/ye_shanghai.mp3?v=20261217b');
-  probeCustomTrack('susanna', './assets/audio/oh_susanna.mp3?v=20261217b');
+  probeCustomTrack('yeshanghai', './assets/audio/ye_shanghai.mp3?v=20261217c');
+  probeCustomTrack('susanna', './assets/audio/oh_susanna.mp3?v=20261217c');
 
   const bgm = {
     playing: false,
