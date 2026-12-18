@@ -4,6 +4,8 @@
 
   const canvas = document.getElementById('game');
   const ctx = canvas.getContext('2d');
+  const danmakuCanvas = document.getElementById('danmaku-layer');
+  const dCtx = danmakuCanvas ? danmakuCanvas.getContext('2d') : ctx;
 
   // UI elements
   const IS_DEBUG = new URLSearchParams(window.location.search).get('debug') === '1';
@@ -32,6 +34,11 @@
     canvas.width = W * dpr;
     canvas.height = H * dpr;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (danmakuCanvas && dCtx !== ctx) {
+      danmakuCanvas.width = W * dpr;
+      danmakuCanvas.height = H * dpr;
+      dCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
   }
   setupCanvas();
   window.addEventListener('resize', setupCanvas);
@@ -2432,20 +2439,23 @@
   }
 
   function drawDanmakuLayer() {
-    if (!state.danmaku.length) return;
-    ctx.save();
-    ctx.globalAlpha = 0.92;
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'middle';
-    for (const d of state.danmaku) {
-      ctx.font = `700 ${d.size}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ctx.lineWidth = 3.5;
-      ctx.strokeStyle = 'rgba(0, 0, 0, 0.85)';
-      ctx.strokeText(d.text, d.x, d.y);
-      ctx.fillStyle = d.color;
-      ctx.fillText(d.text, d.x, d.y);
+    if (danmakuCanvas && dCtx !== ctx) {
+      dCtx.clearRect(0, 0, W, H);
     }
-    ctx.restore();
+    if (!state.danmaku.length) return;
+    dCtx.save();
+    dCtx.globalAlpha = 0.94;
+    dCtx.textAlign = 'left';
+    dCtx.textBaseline = 'middle';
+    for (const d of state.danmaku) {
+      dCtx.font = `700 ${d.size}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      dCtx.lineWidth = 3.5;
+      dCtx.strokeStyle = 'rgba(0, 0, 0, 0.88)';
+      dCtx.strokeText(d.text, d.x, d.y);
+      dCtx.fillStyle = d.color;
+      dCtx.fillText(d.text, d.x, d.y);
+    }
+    dCtx.restore();
   }
 
   function render() {
@@ -2471,8 +2481,8 @@
       drawGameplay();
     }
 
-    drawDanmakuLayer();
     ctx.restore();
+    drawDanmakuLayer();
   }
 
   // --- Event Listeners ---
