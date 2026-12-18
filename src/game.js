@@ -1364,7 +1364,7 @@
   function syncActionUI() {
     const p = state.player;
     if (!p) return;
-    btnSwing.classList.toggle('hidden', p.cantonTimer <= 0);
+    btnSwing.classList.add('hidden');
     const pct = Math.floor(p.ultCharge);
     ultPctEl.textContent = pct + '%';
     const ready = pct >= 100 && !state.cannon;
@@ -1786,8 +1786,10 @@
       S.drawLabel(ctx, '唰！披上超人披风！', 110, H - 155, '#ffd166', 13);
     }
 
-    const line = t < 1.35 ? C.get('intro_launch_1') : t < 2.35 ? C.get('intro_launch_2') : C.get('intro_launch_3');
-    drawDialogBox(line, 58);
+    if (t >= 0.3) {
+      const line = t < 2.05 ? C.get('intro_launch_2') : C.get('intro_launch_3');
+      drawDialogBox(line, 58);
+    }
   }
 
   function drawEndingWin() {
@@ -2208,17 +2210,23 @@
     if (state.banner) {
       const bn = state.banner;
       const alpha = Math.min(1, bn.timer * 2, (bn.maxTimer - bn.timer) * 4 + 0.1);
+      const hasSub = Boolean(bn.sub && bn.sub.trim());
+      const boxH = hasSub ? 54 : 38;
       ctx.save();
       ctx.globalAlpha = alpha;
       ctx.fillStyle = 'rgba(14, 22, 48, 0.9)';
       ctx.strokeStyle = '#ffd166';
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.roundRect(16, 102, W - 32, 54, 12);
+      ctx.roundRect(16, 102, W - 32, boxH, 12);
       ctx.fill();
       ctx.stroke();
-      S.drawLabel(ctx, bn.title, W / 2, 120, '#ffd166', 14);
-      S.drawLabel(ctx, bn.sub, W / 2, 141, '#ffffff', 12);
+      if (hasSub) {
+        S.drawLabel(ctx, bn.title, W / 2, 120, '#ffd166', 14);
+        S.drawLabel(ctx, bn.sub, W / 2, 141, '#ffffff', 12);
+      } else {
+        S.drawLabel(ctx, bn.title, W / 2, 102 + boxH / 2, '#ffd166', 14);
+      }
       ctx.restore();
     }
 
