@@ -602,9 +602,9 @@
       w: 164,
       h: 270,
       // 3 independent phase HP bars (excess ult/burst damage overflows cleanly at each phase break!)
-      phaseHps: [400, 420, 420],
-      hp: 400,
-      maxHp: 400,
+      phaseHps: [420, 460, 560],
+      hp: 420,
+      maxHp: 420,
       phase: 1,
       moveDir: 1,
       phaseInvuln: 0,
@@ -625,7 +625,7 @@
       // Deterministic Boss prop cycle (zero randomness): Canton Tower -> CCTV Big Pants -> Flying Kiss
       propCycle: ['canton', 'cctv', 'kiss'],
       propCycleIdx: 0,
-      propDropCd: 3.5,
+      propDropCd: 0.8,
       flsDroppedP3: false,
       flash: 0
     };
@@ -1029,6 +1029,7 @@
     p.invuln = 1.3;
     state.shake = 9;
     spawnParticles(p.x, p.y, '#ffffff', 16, 180);
+    pushFloatText(p.x, p.y - 42, '💔 受伤 -1', '#ff4d6d', 15);
     spawnDanmakuWave('dm_hit_', { count: 3, interval: 0.18, accentColor: '#ff8fab' });
     global.SoundFX.hit();
     if (p.hp <= 0) {
@@ -2001,6 +2002,11 @@
         b.p2ParryHits = 0;
         b.shootCd = 1.0;
         b.orbCd = 1.8;
+        // Guarantee CCTV Big Pants drops promptly upon entering P2 if not yet dropped
+        if (b.propCycleIdx <= 1) {
+          b.propCycleIdx = 1;
+          b.propDropCd = Math.min(b.propDropCd, 0.7);
+        }
         state.shake = 14;
         state.whiteFlash = 0.4;
         clearNormalEnemyBullets(b.x, b.y, Infinity, '#38e8ff', 20);
@@ -2020,6 +2026,11 @@
         b.laserTimer = 3.2;
         b.p3Cycle = 0;
         b.p3SummonCd = 4.5;
+        // Guarantee Flying Kiss drops promptly upon entering P3 if not yet dropped
+        if (b.propCycleIdx <= 2) {
+          b.propCycleIdx = 2;
+          b.propDropCd = Math.min(b.propDropCd, 0.7);
+        }
         state.shake = 16;
         state.whiteFlash = 0.5;
         clearNormalEnemyBullets(b.x, b.y, Infinity, '#ff3b5c', 20);
@@ -2066,16 +2077,16 @@
     b.propDropCd -= dt;
     if (b.propDropCd <= 0) {
       const hasFallingMajor = state.pickups.some(
-        (pk) => pk.type === 'canton' || pk.type === 'cctv' || pk.type === 'kiss'
+        (pk) => (pk.type === 'canton' || pk.type === 'cctv' || pk.type === 'kiss') && pk.y < H * 0.75
       );
       if (hasFallingMajor) {
-        b.propDropCd = 1.0;
+        b.propDropCd = 0.8;
       } else {
         const nextType = b.propCycle[b.propCycleIdx % b.propCycle.length];
         const dropXs = [W * 0.5, W * 0.36, W * 0.64];
         const dropX = dropXs[b.propCycleIdx % dropXs.length];
         b.propCycleIdx++;
-        b.propDropCd = 9.0;
+        b.propDropCd = 7.8;
         spawnPickup(nextType, dropX);
       }
     }
@@ -2383,6 +2394,7 @@
       }
 
       // Collision with player (CCTV thruster grants enlarged ramming shockwave against minions!)
+      let rammedPlayer = false;
       const ramRadius = state.player.cctvTimer > 0 ? 54 : 32;
       if (Math.hypot(e.x - state.player.x, e.y - state.player.y) < ramRadius) {
         if (state.player.cctvTimer > 0) {
@@ -2394,6 +2406,7 @@
           spawnParticles(e.x, e.y, '#ffffff', 10, 180);
           pushFloatText(e.x, e.y - 12, `撞爆 +${Math.round(ramPts * state.scoreMult)}`, '#38e8ff', 13);
         } else {
+          rammedPlayer = true;
           damagePlayer();
         }
         e.hp = 0;
@@ -2406,7 +2419,8 @@
         const chargeGain = e.type === 'shield_ufo' ? 8 : e.type === 'drone' || e.type === 'sniper' ? 6.5 : 3.5;
         addUltCharge(chargeGain);
         if (e.type === 'shield_ufo') {
-          const dropType = state.player.hp < state.player.maxHp && Math.random() < 0.45 ? 'heal' : 'charge';
+          // Never instant-spawn a heal pickup on top of a player who just took contact damage
+          const dropType = !rammedPlayer && state.player.hp < state.player.maxHp && Math.random() < 0.45 ? 'heal' : 'charge';
           spawnPickup(dropType, e.x, e.y);
         } else if (e.dropCharge) {
           spawnPickup('charge', e.x, e.y);
@@ -3981,22 +3995,24 @@
     const p = state.player;
     const S = global.SpriteBank;
 
-    // Top-left HP & score
+    // Top-left HP & score (auto-fit pill width so '✨无伤' never overflows)
     ctx.save();
-    ctx.fillStyle = 'rgba(10, 15, 34, 0.72)';
-    ctx.beginPath();
-    ctx.roundRect(10, 10, 232, 52, 12);
-    ctx.fill();
-
     let hearts = '';
     for (let i = 0; i < p.maxHp; i++) hearts += i < p.hp ? '❤️' : '🤍';
     if (p.shield > 0) hearts += ' 🛡️'.repeat(p.shield);
     ctx.font = '700 13px "PingFang SC", "Microsoft YaHei", sans-serif';
+    const noHitTag = state.damageTaken === 0 ? ' · ✨无伤' : '';
+    const scoreLine = `得分 ${state.score}  |  本垒打 ${state.homeruns}${noHitTag}`;
+    const hudW = Math.min(W - 60, Math.max(232, Math.ceil(Math.max(ctx.measureText(hearts).width, ctx.measureText(scoreLine).width)) + 24));
+    ctx.fillStyle = 'rgba(10, 15, 34, 0.72)';
+    ctx.beginPath();
+    ctx.roundRect(10, 10, hudW, 52, 12);
+    ctx.fill();
+
     ctx.fillStyle = '#ffffff';
     ctx.fillText(hearts, 20, 30);
     ctx.fillStyle = '#ffd166';
-    const noHitTag = state.damageTaken === 0 ? ' · ✨无伤' : '';
-    ctx.fillText(`得分 ${state.score}  |  本垒打 ${state.homeruns}${noHitTag}`, 20, 50);
+    ctx.fillText(scoreLine, 20, 50);
     ctx.restore();
 
     // Active buff & build chips
