@@ -56,7 +56,6 @@
     dm_intro_4: '刚拍完照塔就没了哈哈哈',
     dm_intro_5: '美漫画风配河南话笑死我了',
     dm_intro_6: 'wwwwww',
-    dm_intro_7: '红披风一披直接起飞！！',
 
     dm_launch_1: '不好啦，东方明珠被外星人抓走啦',
     dm_launch_2: '河南人真的会飞！',
@@ -169,10 +168,10 @@
     boss_p3_ult: '广西神秘支援已蓄满！点击发射阿姆斯特朗炮！',
 
     end_win_1: '外星人：“冰雪王超人你不要过来啊！！！”',
-    end_win_2_zz: '冰雪王超人一个公主抱稳稳接住电视塔，安全放回了地面！',
+    end_win_2_zz: '冰雪王超人一个公主抱稳稳接住东方明珠\n安全返回地球',
     end_win_title_zz: '可喜可贺！冰雪王超人拯救了郑州东方明珠电视塔！',
     end_win_badge_zz: '🏆 隐藏结局解锁 · 无伤通关 + 福禄寿三件套',
-    end_win_2_sh: '冰雪王超人一个公主抱稳稳接住电视塔，完美插回上海陆家嘴原底座！',
+    end_win_2_sh: '冰雪王超人一个公主抱稳稳接住东方明珠\n安全返回地球',
     end_win_title_sh: '可喜可贺！冰雪王超人把东方明珠安全送回了上海！',
     end_win_badge_sh: '营救成功 · 上海滩恢复和平',
     end_win_retry: '再救一次东方明珠',
@@ -191,7 +190,7 @@
       const eqIdx = line.indexOf('=');
       if (eqIdx <= 0) continue;
       const key = line.slice(0, eqIdx).trim();
-      const val = line.slice(eqIdx + 1).trim();
+      const val = line.slice(eqIdx + 1).trim().replace(/\\n/g, '\n');
       if (key) parsed[key] = val;
     }
     return parsed;

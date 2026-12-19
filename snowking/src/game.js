@@ -193,7 +193,8 @@
   }
 
   function showBanner(title, sub, duration = 2.6) {
-    state.banner = { title, sub, timer: duration, maxTimer: duration };
+    const dur = Math.max(4.0, duration * 1.55);
+    state.banner = { title, sub, timer: dur, maxTimer: dur };
   }
 
   // --- Bilibili-style Right-to-Left Scrolling Danmaku Engine ---
@@ -759,7 +760,7 @@
         }
         return;
       }
-      const panelDuration = state.comicPanel === 4 ? 2.6 : 2.4;
+      const panelDuration = state.comicPanel === 2 ? 4.8 : state.comicPanel === 3 ? 3.8 : 4.2;
       if (state.comicPanelAge >= panelDuration) {
         advanceComicPanel();
       }
@@ -768,11 +769,11 @@
 
     if (state.mode === 'INTRO_LAUNCH') {
       state.phaseTime += dt;
-      if (state.phaseTime >= 2.0 && !state.scriptFlags.launchDmFired) {
+      if (state.phaseTime >= 2.35 && !state.scriptFlags.launchDmFired) {
         state.scriptFlags.launchDmFired = true;
-        spawnDanmakuWave('dm_launch_', { count: 7, interval: 0.18, accentColor: '#ffd166' });
+        spawnDanmakuWave('dm_launch_', { count: 8, interval: 0.18, accentColor: '#ffd166' });
       }
-      if (state.phaseTime >= 3.6) finishIntro();
+      if (state.phaseTime >= 4.4) finishIntro();
       return;
     }
 
@@ -1901,19 +1902,19 @@
       ctx.fill();
     }
 
-    // Snowman puts on Superman cape at t = 2.0s and blasts upward!
-    const capeOn = t >= 2.0;
-    const chaseLift = t > 2.45 ? Math.pow(t - 2.45, 2) * 440 : 0;
+    // Snowman puts on Superman cape at t = 2.35s and blasts upward!
+    const capeOn = t >= 2.35;
+    const chaseLift = t > 2.95 ? Math.pow(t - 2.95, 2) * 440 : 0;
     S.drawSprite(ctx, 'player_snowman', 70, H - 140 - chaseLift, 54, 70, {
       time: state.time,
       cape: capeOn
     });
-    if (t >= 2.0 && t < 2.55) {
+    if (t >= 2.35 && t < 3.05) {
       S.drawLabel(ctx, '唰！披上超人披风！', 110, H - 155, '#ffd166', 13);
     }
 
-    if (t >= 0.3) {
-      const line = t < 2.05 ? C.get('intro_launch_2') : C.get('intro_launch_3');
+    if (t >= 0.25) {
+      const line = t < 2.35 ? C.get('intro_launch_2') : C.get('intro_launch_3');
       drawDialogBox(line, 58);
     }
   }
@@ -2008,15 +2009,25 @@
   }
 
   function drawDialogBox(text, y) {
+    const lines = String(text || '').split('\n').filter((ln) => ln.length > 0);
+    const boxH = lines.length > 1 ? 62 : 54;
     ctx.save();
     ctx.fillStyle = 'rgba(10, 15, 34, 0.86)';
     ctx.strokeStyle = '#ffd166';
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.roundRect(18, y, W - 36, 54, 14);
+    ctx.roundRect(18, y, W - 36, boxH, 14);
     ctx.fill();
     ctx.stroke();
-    global.SpriteBank.drawLabel(ctx, text, W / 2, y + 27, '#ffffff', 14);
+    if (lines.length <= 1) {
+      global.SpriteBank.drawLabel(ctx, lines[0] || '', W / 2, y + boxH / 2, '#ffffff', 14);
+    } else {
+      const lineH = 21;
+      const startY = y + boxH / 2 - ((lines.length - 1) * lineH) / 2;
+      lines.forEach((ln, idx) => {
+        global.SpriteBank.drawLabel(ctx, ln, W / 2, startY + idx * lineH, '#ffffff', 14);
+      });
+    }
     ctx.restore();
   }
 
