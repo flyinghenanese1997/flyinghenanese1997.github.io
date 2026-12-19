@@ -760,6 +760,16 @@
     };
     state.shake = Math.max(state.shake, 5);
     global.SoundFX.flyingKiss();
+    // During Ascent (no Boss/Mini-Boss), ensure there is a juicy crowd of aliens on screen
+    // so the player immediately sees the 360° orbital herding + kiss squish payoff!
+    if (state.mode === 'ASCENT' && !state.boss && !state.miniBoss && state.enemies.length < 5) {
+      createEnemy('shield_ufo', W * 0.24, -22, { swayAmp: 22, vy: 92 });
+      createEnemy('shield_ufo', W * 0.76, -22, { swayAmp: -22, vy: 92 });
+      createEnemy('drone', -16, 170, { swayAmp: 18, vy: 28 });
+      createEnemy('drone', W + 16, 170, { swayAmp: -18, vy: 28 });
+      createEnemy('ufo', -18, 250, { swayAmp: 24, vy: 22 });
+      createEnemy('ufo', W + 18, 250, { swayAmp: -24, vy: 22 });
+    }
     spawnPropDanmaku('kiss', 'dm_kiss_', 'dm_kiss_re_', {
       count: 5,
       repeatCount: 3,
@@ -1826,7 +1836,17 @@
     }
     if (t >= 72.2 && !F.w12) { F.w12 = true; spawnFormation('spiral_rush'); }
     if (t >= 73.2 && !F.kiss1) { F.kiss1 = true; spawnPickup('kiss', W * 0.5); }
-    if (t >= 80.2 && !F.w13) { F.w13 = true; spawnFormation('trio_feast'); }
+    if (t >= 76.2 && !F.w12b) {
+      F.w12b = true;
+      // Slow-drifting wide crowd arriving right as Flying Kiss reaches the player!
+      createEnemy('shield_ufo', W * 0.28, -36, { swayAmp: 24, vy: 54 });
+      createEnemy('shield_ufo', W * 0.72, -36, { swayAmp: -24, vy: 54 });
+      createEnemy('drone', W * 0.16, -78, { swayAmp: 20, vy: 58 });
+      createEnemy('drone', W * 0.84, -78, { swayAmp: -20, vy: 58 });
+      createEnemy('ufo', W * 0.42, -58, { swayAmp: 26, vy: 64 });
+      createEnemy('ufo', W * 0.58, -58, { swayAmp: -26, vy: 64 });
+    }
+    if (t >= 82.0 && !F.w13) { F.w13 = true; spawnFormation('trio_feast'); }
     if (t >= 85.2 && !F.w14) {
       F.w14 = true;
       spawnFormation('drone_wing');
