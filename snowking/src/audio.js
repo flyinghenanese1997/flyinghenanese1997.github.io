@@ -120,7 +120,34 @@
     timerId: null
   };
 
-  function ensureCtx() {
+  function resyncSynthBgmIfNeeded() {
+    if (!bgm.playing || muted || !ctx || ctx.state !== 'running') return;
+    if (SoundFX.isCustomTrackActive(bgm.track)) return;
+    const isJazz = bgm.track === 'yeshanghai';
+    const mult = Number.isFinite(bgm.tempoMult) && bgm.tempoMult > 0 ? bgm.tempoMult : 1.0;
+    const beatSec = 60 / ((isJazz ? 108 : 152) * (isJazz ? 1.0 : mult));
+    if (!bgm.timerId) {
+      bgm.nextMelodyTime = ctx.currentTime + 0.05;
+      bgm.nextBeatTime = ctx.currentTime + 0.05 + (isJazz ? 0 : beatSec);
+      bgm.timerId = setInterval(bgmTick, 60);
+    } else if (bgm.nextMelodyTime < ctx.currentTime - 0.3 || bgm.nextMelodyTime > ctx.currentTime + 2.0) {
+      bgm.nextMelodyTime = ctx.currentTime + 0.05;
+      bgm.nextBeatTime = ctx.currentTime + 0.05 + (isJazz ? 0 : beatSec);
+    }
+    bgmTick();
+  }
+
+  function kickSilentBuffer(c) {
+    try {
+      const buf = c.createBuffer(1, 1, 22050);
+      const src = c.createBufferSource();
+      src.buffer = buf;
+      src.connect(c.destination);
+      src.start(0);
+    } catch (_e) {}
+  }
+
+  function ensureCtx(fromUserGesture = false) {
     if (muted) return null;
     try {
       if (ctx && ctx.state === 'closed') {
@@ -132,6 +159,11 @@
         const AudioCtx = global.AudioContext || global.webkitAudioContext;
         if (!AudioCtx) return null;
         ctx = new AudioCtx();
+        ctx.onstatechange = () => {
+          if (ctx && ctx.state === 'running') {
+            resyncSynthBgmIfNeeded();
+          }
+        };
         // Route all Web Audio output through a soft limiter to avoid speaker clipping
         const gain = ctx.createGain();
         gain.gain.value = 0.85;
@@ -150,8 +182,17 @@
         masterOut = gain;
         towerNoiseBuf = null;
       }
+      if (fromUserGesture && ctx.state !== 'running') {
+        // iOS Safari / WeChat WKWebView requires starting a buffer source inside a user gesture to unlock Web Audio
+        kickSilentBuffer(ctx);
+      }
       if (ctx.state === 'suspended' || ctx.state === 'interrupted') {
-        ctx.resume().catch(() => {});
+        const p = ctx.resume();
+        if (p && typeof p.then === 'function') {
+          p.then(() => {
+            resyncSynthBgmIfNeeded();
+          }).catch(() => {});
+        }
       }
       return ctx;
     } catch (_e) {
@@ -214,9 +255,8 @@
     for (const key of Object.keys(customAudio)) {
       const el = customAudio[key].el;
       if (!el) continue;
-      if (!el.paused) {
-        el.pause();
-      }
+      // Always pause unconditionally so pending WeChat/iOS play() promises cannot fire after skipping
+      try { el.pause(); } catch (_e) {}
       if (resetTime && el.readyState >= 1) {
         try { el.currentTime = 0; } catch (_e) {}
       }
@@ -225,6 +265,8 @@
 
   function bgmTick() {
     if (!bgm.playing || muted || !ctx || ctx.state === 'closed') return;
+    // Wait until AudioContext is actually running so we never corrupt note timestamps on a frozen clock
+    if (ctx.state !== 'running') return;
     try {
       const isJazz = bgm.track === 'yeshanghai';
       const baseBpm = isJazz ? 108 : 152;
@@ -295,7 +337,7 @@
 
   function startSynthBgm(track, switching) {
     stopAllCustomAudio();
-    const c = ensureCtx();
+    const c = ensureCtx(true);
     if (!c) return;
     if (bgm.timerId && !switching) return;
     if (bgm.timerId) {
@@ -315,7 +357,10 @@
 
   const SoundFX = {
     unlock() {
-      ensureCtx();
+      const c = ensureCtx(true);
+      if (c && c.state === 'running') {
+        resyncSynthBgmIfNeeded();
+      }
     },
 
     startBgm(track = 'susanna', opts = {}) {
@@ -355,7 +400,7 @@
         return;
       }
 
-      startSynthBgm(track, switching);
+      startSynthBgm(track, switching || !!opts.restart);
     },
 
     stopBgm() {
@@ -618,6 +663,25 @@
 
   // Pause audio cleanly when user switches apps / backgrounds WeChat, resume on return
   if (typeof document !== 'undefined') {
+    // WeChat WebView bridge unlock + global gesture recovery so skipping HTML5 audio never mutes Web Audio BGM
+    document.addEventListener('WeixinJSBridgeReady', () => {
+      SoundFX.unlock();
+      if (bgm.playing && !muted && !SoundFX.isCustomTrackActive(bgm.track)) {
+        resyncSynthBgmIfNeeded();
+      }
+    }, false);
+    const recoverAudioOnGesture = () => {
+      if (muted) return;
+      if (ctx && ctx.state !== 'running') {
+        SoundFX.unlock();
+      } else if (bgm.playing && !SoundFX.isCustomTrackActive(bgm.track) && !bgm.timerId) {
+        SoundFX.unlock();
+      }
+    };
+    document.addEventListener('touchstart', recoverAudioOnGesture, { capture: true, passive: true });
+    document.addEventListener('touchend', recoverAudioOnGesture, { capture: true, passive: true });
+    document.addEventListener('pointerdown', recoverAudioOnGesture, { capture: true, passive: true });
+
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) {
         if (bgm.playing && !muted) {

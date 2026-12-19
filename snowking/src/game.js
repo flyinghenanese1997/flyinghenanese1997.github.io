@@ -633,7 +633,6 @@
       propCycle: ['canton', 'cctv', 'kiss'],
       propCycleIdx: 0,
       propDropCd: 0.8,
-      flsDroppedP3: false,
       flash: 0
     };
     const C = global.CopyStore;
@@ -1082,6 +1081,7 @@
       state.comicPanel++;
       state.comicPanelAge = 0;
       if (state.comicPanel === 2) {
+        global.SoundFX.unlock();
         global.SoundFX.setBgmTempo(1.0);
         global.SoundFX.startBgm('susanna', { restart: true });
         global.SoundFX.comicPop();
@@ -1832,11 +1832,10 @@
     const F = state.scriptFlags;
 
     // --- ACT 2.1: Warmup & Canton Tower tutorial (0s - 24s) ---
-    if (t >= 1.2 && !F.w1) { F.w1 = true; spawnFormation('v_ufo'); }
-    if (t >= 5.5 && !F.w2) { F.w2 = true; spawnFormation('snake_pair'); }
-    if (t >= 8.5 && !F.canton1) { F.canton1 = true; spawnPickup('canton', W * 0.5); }
-    if (t >= 10.2 && !F.w3) { F.w3 = true; spawnFormation('drone_wing'); }
-    if (t >= 14.8 && !F.w4) { F.w4 = true; spawnFormation('kamikaze_trio'); }
+    if (t >= 1.5 && !F.w1) { F.w1 = true; spawnFormation('v_ufo'); }
+    if (t >= 7.8 && !F.canton1) { F.canton1 = true; spawnPickup('canton', W * 0.5); }
+    if (t >= 10.0 && !F.w3) { F.w3 = true; spawnFormation('drone_wing'); }
+    if (t >= 15.2 && !F.w4) { F.w4 = true; spawnFormation('kamikaze_trio'); }
     if (t >= 21.0 && !F.gates1) { F.gates1 = true; spawnDualGates(); }
 
     // --- ACT 2.2: Elite Rush & Big Pants Speedrun + Mini-Boss (24.5s - 52s) ---
@@ -1876,8 +1875,9 @@
       createEnemy('shield_ufo', W * 0.5, -50, { swayAmp: 20, vy: 56 });
     }
 
-    // Ambient filler spawns ONLY outside gate safe windows & mini-boss & final 4.5s breather
+    // Ambient filler spawns ONLY outside opening warmup, gate safe windows, mini-boss & final 4.5s breather
     const inGateSafeWindow =
+      t < 7.0 ||
       (t >= 19.0 && t <= 24.5) ||
       (t >= 50.0 && t <= 53.0) ||
       (t >= 54.5 && t <= 60.5) ||
@@ -1886,7 +1886,7 @@
     if (!state.miniBoss && !inGateSafeWindow) {
       state.spawnTimer -= dt;
       if (state.spawnTimer <= 0 && state.enemies.length < 9) {
-        state.spawnTimer = t < 25 ? 2.1 : t < 55 ? 1.75 : 1.55;
+        state.spawnTimer = t < 25 ? 2.4 : t < 55 ? 1.75 : 1.55;
         const r = Math.random();
         const type = t > 26 && r < 0.2 ? 'kamikaze' : r < 0.45 ? 'drone' : 'ufo';
         createEnemy(type, 46 + Math.random() * (W - 92), -36);
@@ -2083,13 +2083,7 @@
         global.SoundFX.setBgmTempo(1.18);
         global.SoundFX.bossPhase();
         showBanner(C.get('boss_p3_break'), C.get('boss_p3_ult'), 3.2);
-        // No Fulushou in Boss phase (per design); Lujiazui Trio can still reinforce if chosen
-        if (!b.flsDroppedP3) {
-          b.flsDroppedP3 = true;
-          if (state.pickedTrio === 'lujiazui') {
-            activateLujiazuiTrio();
-          }
-        }
+        // Neither Fulushou nor Lujiazui Trio reinforces during Boss phase
         addUltCharge(35);
         pushFloatText(state.player.x, state.player.y - 46, '广西支援充能 +35%!', '#38e8ff', 14);
       } else {
