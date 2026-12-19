@@ -786,11 +786,11 @@
 
     if (state.mode === 'INTRO_LAUNCH') {
       state.phaseTime += dt;
-      if (state.phaseTime >= 3.05 && !state.scriptFlags.launchDmFired) {
+      if (state.phaseTime >= 4.2 && !state.scriptFlags.launchDmFired) {
         state.scriptFlags.launchDmFired = true;
         spawnDanmakuWave('dm_launch_', { count: 8, interval: 0.18, accentColor: '#ffd166' });
       }
-      if (state.phaseTime >= 5.6) finishIntro();
+      if (state.phaseTime >= 6.75) finishIntro();
       return;
     }
 
@@ -1900,15 +1900,15 @@
     const S = global.SpriteBank;
     const C = global.CopyStore;
 
-    // Oriental Pearl lifting off after t = 1.6s
-    const lift = t > 1.6 ? Math.pow(t - 1.6, 2) * 260 : 0;
+    // Oriental Pearl lifting off after t = 2.4s
+    const lift = t > 2.4 ? Math.pow(t - 2.4, 2) * 200 : 0;
     const pearlY = H - 310 - lift;
-    S.drawSprite(ctx, t > 1.3 ? 'boss_pearl_alien' : 'boss_pearl_clean', W / 2 - 66, pearlY, 132, 240, { time: state.time });
+    S.drawSprite(ctx, t > 1.8 ? 'boss_pearl_alien' : 'boss_pearl_clean', W / 2 - 66, pearlY, 132, 240, { time: state.time });
 
     // UFO tractor beam descending
     const ufoY = t < 1.1 ? -40 + t * 140 : 114 - lift;
     S.drawSprite(ctx, 'enemy_ufo', W / 2 - 44, ufoY, 88, 52, { time: state.time });
-    if (t > 0.5 && t < 3.2) {
+    if (t > 0.5 && t < 4.3) {
       ctx.fillStyle = 'rgba(199, 125, 255, 0.28)';
       ctx.beginPath();
       ctx.moveTo(W / 2 - 26, ufoY + 42);
@@ -1919,19 +1919,19 @@
       ctx.fill();
     }
 
-    // Snowman puts on Superman cape at t = 3.0s and blasts upward!
-    const capeOn = t >= 3.0;
-    const chaseLift = t > 4.05 ? Math.pow(t - 4.05, 2) * 440 : 0;
+    // Snowman puts on Superman cape at t = 4.15s and blasts upward!
+    const capeOn = t >= 4.15;
+    const chaseLift = t > 5.2 ? Math.pow(t - 5.2, 2) * 440 : 0;
     S.drawSprite(ctx, 'player_snowman', 70, H - 140 - chaseLift, 54, 70, {
       time: state.time,
       cape: capeOn
     });
-    if (t >= 3.0 && t < 4.15) {
+    if (t >= 4.15 && t < 5.3) {
       S.drawLabel(ctx, '唰！披上超人披风！', 110, H - 155, '#ffd166', 13);
     }
 
     if (t >= 0.15) {
-      const line = t < 3.0 ? C.get('intro_launch_2') : C.get('intro_launch_3');
+      const line = t < 4.15 ? C.get('intro_launch_2') : C.get('intro_launch_3');
       drawDialogBox(line, 58);
     }
   }
