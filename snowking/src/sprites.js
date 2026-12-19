@@ -45,6 +45,7 @@
   const AVAILABLE_SPRITES = [
     'boss_pearl_clean',
     'prop_canton_tower',
+    'prop_canton_pickup',
     'prop_fulushou',
     'prop_cctv_thruster',
     'prop_guangxi_cannon',
@@ -57,6 +58,9 @@
     'prop_fulushou_fu',
     'prop_fulushou_lu',
     'prop_fulushou_shou',
+    'prop_kiss_left',
+    'prop_kiss_right',
+    'prop_flying_kiss',
     'bg_zhengzhou',
     'bg_shanghai'
   ];
@@ -175,6 +179,8 @@
           const bPhase = opts.bossPhase || 1;
           const isStunned = !!opts.stunned;
           const isVuln = !!opts.vulnerable;
+          const pearlImg = images['boss_pearl_clean'];
+          const dw = Math.min(w, h * ((pearlImg.naturalWidth || w) / (pearlImg.naturalHeight || h)));
           // Phase-reactive alien energy aura behind the tower
           const pulse = 0.22 + Math.sin(t * (bPhase === 3 ? 13 : 7)) * 0.09;
           ctx.fillStyle = isStunned
@@ -183,7 +189,7 @@
               ? `rgba(255, 59, 92, ${pulse + 0.12})`
               : `rgba(181, 23, 158, ${pulse})`;
           ctx.beginPath();
-          ctx.ellipse(cx, cy + 12, w * 0.44, h * 0.46, 0, 0, Math.PI * 2);
+          ctx.ellipse(cx, cy + 12, Math.max(46, dw * 0.82), h * 0.46, 0, 0, Math.PI * 2);
           ctx.fill();
 
           // P1: Bottom alien thrusters blazing; P2/P3: damaged & smoking sparks
@@ -191,48 +197,49 @@
             const flame = 14 + Math.sin(t * 24) * 7;
             ctx.fillStyle = '#38e8ff';
             ctx.beginPath();
-            ctx.moveTo(cx - 34, y + h - 10);
-            ctx.lineTo(cx - 18, y + h + flame);
-            ctx.lineTo(cx - 4, y + h - 10);
-            ctx.moveTo(cx + 4, y + h - 10);
-            ctx.lineTo(cx + 18, y + h + flame);
-            ctx.lineTo(cx + 34, y + h - 10);
+            ctx.moveTo(cx - 24, y + h - 8);
+            ctx.lineTo(cx - 13, y + h + flame);
+            ctx.lineTo(cx - 3, y + h - 8);
+            ctx.moveTo(cx + 3, y + h - 8);
+            ctx.lineTo(cx + 13, y + h + flame);
+            ctx.lineTo(cx + 24, y + h - 8);
             ctx.fill();
             // Bottom alien shield ring
             ctx.strokeStyle = 'rgba(56, 232, 255, 0.85)';
             ctx.lineWidth = 3;
             ctx.beginPath();
-            ctx.ellipse(cx, y + h * 0.86, w * 0.34, 11, 0, 0, Math.PI * 2);
+            ctx.ellipse(cx, y + h * 0.9, Math.max(38, dw * 0.68), 10, 0, 0, Math.PI * 2);
             ctx.stroke();
           } else {
             // Broken charred bottom thruster smoke puffs
             ctx.fillStyle = 'rgba(80, 90, 115, 0.52)';
             ctx.beginPath();
-            ctx.arc(cx - 18 + Math.sin(t * 9) * 5, y + h - 6, 9, 0, Math.PI * 2);
-            ctx.arc(cx + 18 + Math.cos(t * 8) * 5, y + h - 4, 8, 0, Math.PI * 2);
+            ctx.arc(cx - 14 + Math.sin(t * 9) * 5, y + h - 6, 8, 0, Math.PI * 2);
+            ctx.arc(cx + 14 + Math.cos(t * 8) * 5, y + h - 4, 7, 0, Math.PI * 2);
             ctx.fill();
           }
 
           // Real Oriental Pearl photo cutout
-          drawImageContain(ctx, images['boss_pearl_clean'], x, y, w, h, 'contain');
+          drawImageContain(ctx, pearlImg, x, y, w, h, 'contain');
 
-          // P1 & P2: Mid-sphere alien tentacle turret ring (intensifies in P2, shatters in P3!)
+          // P1 & P2: Upper-sphere alien tentacle turret ring (intensifies in P2, shatters in P3!)
           if (bPhase <= 2) {
-            const midY = y + h * 0.56;
+            const midY = y + h * 0.41;
+            const midRx = Math.max(38, dw * 0.72);
             ctx.strokeStyle = isStunned ? '#ffd166' : bPhase === 2 ? '#e0aaff' : 'rgba(199, 125, 255, 0.72)';
             ctx.lineWidth = bPhase === 2 ? 3.5 : 2.2;
             ctx.beginPath();
-            ctx.ellipse(cx, midY, w * (bPhase === 2 ? 0.44 : 0.36), 12, Math.sin(t * (bPhase === 2 ? 7 : 4)) * 0.18, 0, Math.PI * 2);
+            ctx.ellipse(cx, midY, midRx, 11, Math.sin(t * (bPhase === 2 ? 7 : 4)) * 0.18, 0, Math.PI * 2);
             ctx.stroke();
             if (bPhase === 2) {
-              // 4 orbiting tentacle energy pods around mid sphere
+              // 4 orbiting tentacle energy pods around upper sphere
               for (let k = 0; k < 4; k++) {
                 const a = t * (isStunned ? 1.2 : 4.2) + (k * Math.PI) / 2;
-                const px = cx + Math.cos(a) * w * 0.42;
-                const py = midY + Math.sin(a) * 14;
+                const px = cx + Math.cos(a) * midRx * 1.04;
+                const py = midY + Math.sin(a) * 13;
                 ctx.fillStyle = isStunned ? '#ffd166' : '#c77dff';
                 ctx.beginPath();
-                ctx.arc(px, py, 6, 0, Math.PI * 2);
+                ctx.arc(px, py, 5.5, 0, Math.PI * 2);
                 ctx.fill();
               }
             }
@@ -244,14 +251,14 @@
           ctx.strokeStyle = domeGlow;
           ctx.lineWidth = bPhase === 3 ? 3 : 2;
           ctx.beginPath();
-          ctx.ellipse(cx, y + 18, w * (bPhase === 3 ? 0.28 : 0.2), bPhase === 3 ? 12 : 9, 0, 0, Math.PI * 2);
+          ctx.ellipse(cx, y + 18, bPhase === 3 ? 28 : 20, bPhase === 3 ? 10 : 8, 0, 0, Math.PI * 2);
           ctx.fill();
           ctx.stroke();
           if (bPhase === 3) {
             ctx.strokeStyle = 'rgba(255, 59, 92, 0.85)';
             ctx.lineWidth = 2.5;
             ctx.beginPath();
-            ctx.arc(cx, y + 18, 22 + Math.sin(t * 16) * 5, 0, Math.PI * 2);
+            ctx.arc(cx, y + 18, 18 + Math.sin(t * 16) * 4, 0, Math.PI * 2);
             ctx.stroke();
           }
 
@@ -261,7 +268,7 @@
             ctx.lineWidth = 3;
             ctx.setLineDash([7, 5]);
             ctx.beginPath();
-            ctx.ellipse(cx, cy, w * 0.48, h * 0.47, 0, 0, Math.PI * 2);
+            ctx.ellipse(cx, cy, Math.max(52, dw * 0.92), h * 0.48, 0, 0, Math.PI * 2);
             ctx.stroke();
             ctx.setLineDash([]);
           }

@@ -86,7 +86,7 @@
     comicPanel: 1,
     comicPanelAge: 0,
     ascentTime: 0,
-    ascentDuration: 92, // + ~20s mid-stage mini-boss pause => ~112s ascent + ~80s Boss = ~3m10s pure combat
+    ascentDuration: 104, // + ~20s mid-stage mini-boss pause => ~124s ascent + ~95s Boss = ~3m40s pure combat
     score: 0,
     scoreMult: 1,
     pickedGate1: null, // 'qiuku' | 'coin' | null
@@ -428,7 +428,7 @@
 
   function addUltCharge(amount) {
     const p = state.player;
-    if (!p || amount <= 0) return;
+    if (!p || amount <= 0 || state.cannon) return;
     const mult = state.pickedGate1 === 'coin' ? 1.25 : 1.0;
     p.ultCharge = Math.min(100, p.ultCharge + amount * mult);
   }
@@ -457,9 +457,9 @@
 
   function spawnPickup(type, x = 80 + Math.random() * (W - 160), y = -40) {
     const dims = {
-      canton: { w: 36, h: 86, vy: 112 },
+      canton: { w: 48, h: 78, vy: 112 },
       cctv: { w: 64, h: 64, vy: 112 },
-      kiss: { w: 72, h: 72, vy: 108 },
+      kiss: { w: 78, h: 78, vy: 108 },
       power: { w: 46, h: 46, vy: 92 },
       charge: { w: 36, h: 36, vy: 105 },
       heal: { w: 38, h: 38, vy: 98 }
@@ -571,8 +571,8 @@
       targetY: 132,
       w: 156,
       h: 82,
-      hp: 280,
-      maxHp: 280,
+      hp: 420,
+      maxHp: 420,
       moveDir: 1,
       age: 0,
       shootCd: 1.2,
@@ -609,9 +609,9 @@
       w: 164,
       h: 270,
       // 3 independent phase HP bars (excess ult/burst damage overflows cleanly at each phase break!)
-      phaseHps: [420, 460, 560],
-      hp: 420,
-      maxHp: 420,
+      phaseHps: [504, 552, 784],
+      hp: 504,
+      maxHp: 504,
       phase: 1,
       moveDir: 1,
       phaseInvuln: 0,
@@ -629,9 +629,9 @@
       laserXs: [W / 2],
       p3Cycle: 0,
       p3SummonCd: 6.5,
-      // Deterministic Boss prop cycle (zero randomness): Canton Tower -> CCTV Big Pants -> Flying Kiss
-      propCycle: ['canton', 'cctv', 'kiss'],
-      propCycleIdx: 0,
+      // Deterministic 1-per-phase Boss prop drops: P1 Canton Tower -> P2 CCTV Big Pants -> P3 Flying Kiss
+      phaseProps: { 1: 'canton', 2: 'cctv', 3: 'kiss' },
+      phaseDropped: { 1: false, 2: false, 3: false },
       propDropCd: 0.8,
       flash: 0
     };
@@ -1448,8 +1448,8 @@
     if (p.swingAnim > 0) p.swingAnim -= dt;
     if (p.swingManualCd > 0) p.swingManualCd -= dt;
 
-    // Passive ult drip (faster during CCTV twin-jet boost; scales with Shenyang Coin passive)
-    addUltCharge(dt * (isCctv ? 4.8 : 1.45));
+    // Passive ult drip (blocked while cannon active; faster during CCTV twin-jet boost; scales with Shenyang Coin passive)
+    addUltCharge(dt * (isCctv ? 3.4 : 1.15));
 
     // Fulushou 3 orbiting wingmen with REAL gameplay effects!
     if (p.fulushouTimer > 0) {
@@ -1847,18 +1847,34 @@
     if (t >= 46.8 && !F.w9) { F.w9 = true; spawnFormation('sniper_escort'); }
     if (t >= 51.5 && !F.miniboss1) { F.miniboss1 = true; spawnMiniBoss(); }
 
-    // --- ACT 2.3: Trio Gate & Chongqing Flying Kiss Climax (52s - 92s) ---
-    if (t >= 56.5 && !F.gates2) { F.gates2 = true; spawnTrioGates(); }
-    if (t >= 61.2 && !F.w10) { F.w10 = true; spawnFormation('trio_feast'); }
-    if (t >= 67.2 && !F.w11) {
+    // --- ACT 2.3: Post-MiniBoss Canton Brawl -> Delayed Trio Gate & Flying Kiss Climax (52s - 104s) ---
+    if (t >= 52.0 && !F.w9b) {
+      F.w9b = true;
+      spawnFormation('drone_wing');
+      createEnemy('ufo', W * 0.16, -54, { swayAmp: 28, vy: 94 });
+      createEnemy('ufo', W * 0.84, -54, { swayAmp: -28, vy: 94 });
+    }
+    if (t >= 57.2 && !F.w9c) {
+      F.w9c = true;
+      spawnFormation('kamikaze_trio');
+      createEnemy('drone', W * 0.25, -56, { swayAmp: 24, vy: 68 });
+      createEnemy('drone', W * 0.75, -56, { swayAmp: -24, vy: 68 });
+    }
+    if (t >= 62.2 && !F.w9d) {
+      F.w9d = true;
+      spawnFormation('sniper_escort');
+    }
+    if (t >= 68.0 && !F.gates2) { F.gates2 = true; spawnTrioGates(); }
+    if (t >= 72.8 && !F.w10) { F.w10 = true; spawnFormation('trio_feast'); }
+    if (t >= 78.8 && !F.w11) {
       F.w11 = true;
       spawnFormation('kamikaze_trio');
       createEnemy('sniper', W * 0.18, -42, { targetY: 118, aiTimer: 1.0 });
       createEnemy('sniper', W * 0.82, -42, { targetY: 118, aiTimer: 1.3 });
     }
-    if (t >= 72.2 && !F.w12) { F.w12 = true; spawnFormation('spiral_rush'); }
-    if (t >= 73.2 && !F.kiss1) { F.kiss1 = true; spawnPickup('kiss', W * 0.5); }
-    if (t >= 76.2 && !F.w12b) {
+    if (t >= 83.8 && !F.w12) { F.w12 = true; spawnFormation('spiral_rush'); }
+    if (t >= 84.8 && !F.kiss1) { F.kiss1 = true; spawnPickup('kiss', W * 0.5); }
+    if (t >= 87.8 && !F.w12b) {
       F.w12b = true;
       // Slow-drifting wide crowd arriving right as Flying Kiss reaches the player!
       createEnemy('shield_ufo', W * 0.28, -36, { swayAmp: 24, vy: 54 });
@@ -1868,8 +1884,8 @@
       createEnemy('ufo', W * 0.42, -58, { swayAmp: 26, vy: 64 });
       createEnemy('ufo', W * 0.58, -58, { swayAmp: -26, vy: 64 });
     }
-    if (t >= 82.0 && !F.w13) { F.w13 = true; spawnFormation('trio_feast'); }
-    if (t >= 85.2 && !F.w14) {
+    if (t >= 93.8 && !F.w13) { F.w13 = true; spawnFormation('trio_feast'); }
+    if (t >= 97.2 && !F.w14) {
       F.w14 = true;
       spawnFormation('drone_wing');
       createEnemy('shield_ufo', W * 0.5, -50, { swayAmp: 20, vy: 56 });
@@ -1879,8 +1895,8 @@
     const inGateSafeWindow =
       t < 7.0 ||
       (t >= 19.0 && t <= 24.5) ||
-      (t >= 50.0 && t <= 53.0) ||
-      (t >= 54.5 && t <= 60.5) ||
+      (t >= 50.0 && t <= 52.0) ||
+      (t >= 66.0 && t <= 72.0) ||
       t >= state.ascentDuration - 4.5;
 
     if (!state.miniBoss && !inGateSafeWindow) {
@@ -1995,8 +2011,8 @@
       }
     }
 
-    // Defeat check (or soft retreat after 29s so run never stalls)
-    if (mb.hp <= 0 || mb.age >= 29) {
+    // Defeat check (or soft retreat after 34s so run never stalls)
+    if (mb.hp <= 0 || mb.age >= 34) {
       const defeated = mb.hp <= 0;
       if (defeated) {
         const C = global.CopyStore;
@@ -2045,11 +2061,8 @@
         b.p2ParryHits = 0;
         b.shootCd = 1.0;
         b.orbCd = 1.8;
-        // Guarantee CCTV Big Pants drops promptly upon entering P2 if not yet dropped
-        if (b.propCycleIdx <= 1) {
-          b.propCycleIdx = 1;
-          b.propDropCd = Math.min(b.propDropCd, 0.7);
-        }
+        // Guarantee CCTV Big Pants drops promptly upon entering P2
+        b.propDropCd = 0.7;
         state.shake = 14;
         state.whiteFlash = 0.4;
         clearNormalEnemyBullets(b.x, b.y, Infinity, '#38e8ff', 20);
@@ -2069,11 +2082,8 @@
         b.laserTimer = 3.2;
         b.p3Cycle = 0;
         b.p3SummonCd = 4.5;
-        // Guarantee Flying Kiss drops promptly upon entering P3 if not yet dropped
-        if (b.propCycleIdx <= 2) {
-          b.propCycleIdx = 2;
-          b.propDropCd = Math.min(b.propDropCd, 0.7);
-        }
+        // Guarantee Flying Kiss drops promptly upon entering P3
+        b.propDropCd = 0.7;
         state.shake = 16;
         state.whiteFlash = 0.5;
         clearNormalEnemyBullets(b.x, b.y, Infinity, '#ff3b5c', 20);
@@ -2084,8 +2094,8 @@
         global.SoundFX.bossPhase();
         showBanner(C.get('boss_p3_break'), C.get('boss_p3_ult'), 3.2);
         // Neither Fulushou nor Lujiazui Trio reinforces during Boss phase
-        addUltCharge(35);
-        pushFloatText(state.player.x, state.player.y - 46, '广西支援充能 +35%!', '#38e8ff', 14);
+        addUltCharge(20);
+        pushFloatText(state.player.x, state.player.y - 46, '广西支援充能 +20%!', '#38e8ff', 14);
       } else {
         // Phase 3 bar depleted -> dramatic 0.58s slow-mo kill beat before victory!
         b.hp = 0;
@@ -2110,21 +2120,22 @@
       if (b.x < 95) b.moveDir = 1;
     }
 
-    // Deterministic Boss prop cycle across ALL phases: Canton Tower -> CCTV Big Pants -> Flying Kiss -> repeat!
-    b.propDropCd -= dt;
-    if (b.propDropCd <= 0) {
-      const hasFallingMajor = state.pickups.some(
-        (pk) => (pk.type === 'canton' || pk.type === 'cctv' || pk.type === 'kiss') && pk.y < H * 0.75
-      );
-      if (hasFallingMajor) {
-        b.propDropCd = 0.8;
-      } else {
-        const nextType = b.propCycle[b.propCycleIdx % b.propCycle.length];
-        const dropXs = [W * 0.5, W * 0.36, W * 0.64];
-        const dropX = dropXs[b.propCycleIdx % dropXs.length];
-        b.propCycleIdx++;
-        b.propDropCd = 7.8;
-        spawnPickup(nextType, dropX);
+    // Each Boss phase drops its own signature prop ONCE (P1: Canton -> P2: CCTV -> P3: Flying Kiss)
+    if (!b.phaseDropped[b.phase]) {
+      b.propDropCd -= dt;
+      if (b.propDropCd <= 0) {
+        const hasFallingMajor = state.pickups.some(
+          (pk) => (pk.type === 'canton' || pk.type === 'cctv' || pk.type === 'kiss') && pk.y < H * 0.75
+        );
+        if (hasFallingMajor) {
+          b.propDropCd = 0.6;
+        } else {
+          const nextType = b.phaseProps[b.phase];
+          const dropXs = [W * 0.5, W * 0.36, W * 0.64];
+          const dropX = dropXs[(b.phase - 1) % dropXs.length];
+          b.phaseDropped[b.phase] = true;
+          if (nextType) spawnPickup(nextType, dropX);
+        }
       }
     }
 
@@ -2272,12 +2283,12 @@
         }
       }
 
-      // Escort UFOs in P3 (drop charge crystals when killed!)
+      // Escort UFOs in P3 (one drops a charge crystal when killed)
       b.p3SummonCd -= dt;
       if (b.p3SummonCd <= 0 && state.enemies.length < 3) {
-        b.p3SummonCd = 8.5;
+        b.p3SummonCd = 10.0;
         createEnemy('ufo', Math.max(52, b.x - 95), b.y + 10, { swayAmp: 34, vy: 76, dropCharge: true });
-        createEnemy('ufo', Math.min(W - 52, b.x + 95), b.y + 10, { swayAmp: -34, vy: 76, dropCharge: true });
+        createEnemy('ufo', Math.min(W - 52, b.x + 95), b.y + 10, { swayAmp: -34, vy: 76, dropCharge: false });
       }
 
       // P3 single telegraphed tracking laser
@@ -2439,7 +2450,7 @@
           if (state.player.cctvTimer > 0) {
             const ramPts = e.type === 'kamikaze' ? 350 : 220;
             state.score += Math.round(ramPts * state.scoreMult);
-            addUltCharge(4.5);
+            addUltCharge(3.5);
             state.shake = Math.max(state.shake, 6);
             spawnParticles(e.x, e.y, '#38e8ff', 22, 260);
             spawnParticles(e.x, e.y, '#ffffff', 10, 180);
@@ -2456,12 +2467,15 @@
         state.enemiesDefeated++;
         const pts = e.type === 'shield_ufo' ? 420 : e.type === 'sniper' ? 300 : e.type === 'drone' ? 240 : 110;
         state.score += Math.round(pts * state.scoreMult);
-        const chargeGain = e.type === 'shield_ufo' ? 8 : e.type === 'drone' || e.type === 'sniper' ? 6.5 : 3.5;
+        const chargeGain = e.type === 'shield_ufo' ? 6 : e.type === 'drone' || e.type === 'sniper' ? 5 : 2.8;
         addUltCharge(chargeGain);
         if (e.type === 'shield_ufo') {
           // Never instant-spawn a heal pickup on top of a player who just took contact damage
-          const dropType = !rammedPlayer && state.player.hp < state.player.maxHp && Math.random() < 0.45 ? 'heal' : 'charge';
-          spawnPickup(dropType, e.x, e.y);
+          if (!rammedPlayer && state.player.hp < state.player.maxHp && Math.random() < 0.45) {
+            spawnPickup('heal', e.x, e.y);
+          } else if (Math.random() < 0.45) {
+            spawnPickup('charge', e.x, e.y);
+          }
         } else if (e.dropCharge) {
           spawnPickup('charge', e.x, e.y);
         }
@@ -2531,8 +2545,13 @@
           addUltCharge(12);
           global.SoundFX.powerup();
         } else if (pk.type === 'charge') {
-          addUltCharge(16);
-          pushFloatText(p.x, p.y - 38, '⚡ 神炮充能 +16%', '#38e8ff', 13);
+          if (state.cannon) {
+            state.score += Math.round(250 * state.scoreMult);
+            pushFloatText(p.x, p.y - 38, '⚡ 充能溢流 +250', '#38e8ff', 13);
+          } else {
+            addUltCharge(10);
+            pushFloatText(p.x, p.y - 38, '⚡ 神炮充能 +10%', '#38e8ff', 13);
+          }
           global.SoundFX.powerup();
         } else if (pk.type === 'heal') {
           if (p.hp < p.maxHp) {
@@ -3543,7 +3562,7 @@
 
     // Pickups
     const pickupSprites = {
-      canton: 'prop_canton_tower',
+      canton: 'prop_canton_pickup',
       cctv: 'prop_cctv_thruster',
       kiss: 'prop_flying_kiss',
       power: 'pickup_power',
@@ -3688,7 +3707,7 @@
         const ke = state.kissEvent;
         const tx = ke.targetX;
         const ty = ke.targetY;
-        const armY = ty + 30;
+        const armY = ty + 75;
         const rx = Math.min(142, W * 0.34);
 
         let fX, fY, fScale, fDepth, fRot;
@@ -3713,12 +3732,12 @@
           pY = armY + pDepth * 28;
           fScale = (0.98 + fDepth * 0.28) * (0.65 + 0.35 * entryPop);
           pScale = (0.98 + pDepth * 0.28) * (0.65 + 0.35 * entryPop);
-          fRot = -Math.cos(angF) * 0.18;
-          pRot = -Math.cos(angP) * 0.18;
+          fRot = -Math.cos(angF) * 0.22;
+          pRot = -Math.cos(angP) * 0.22;
         } else if (ke.phase === 'clamp') {
           const u = Math.min(1, (ke.timer - 1.75) / 0.4);
           const ease = 1 - Math.pow(1 - u, 2);
-          const dist = rx - ease * (rx - 32);
+          const dist = rx - ease * (rx - 45);
           fX = tx - dist;
           pX = tx + dist;
           fY = armY;
@@ -3727,22 +3746,22 @@
           pDepth = 0.2;
           fScale = 1.0 + ease * 0.08;
           pScale = 1.0 + ease * 0.08;
-          fRot = 0.16 - ease * 0.06;
-          pRot = -0.16 + ease * 0.06;
+          fRot = 0.22 - ease * 0.06;
+          pRot = -0.22 + ease * 0.06;
         } else if (ke.phase === 'kiss') {
-          fX = tx - 30;
-          pX = tx + 30;
+          fX = tx - 45;
+          pX = tx + 45;
           fY = armY;
           pY = armY;
           fDepth = 0.25;
           pDepth = 0.25;
           fScale = 1.08;
           pScale = 1.08;
-          fRot = 0.1;
-          pRot = -0.1;
+          fRot = 0.16;
+          pRot = -0.16;
         } else {
           const u = Math.min(1, (ke.timer - 3.3) / 0.55);
-          const dist = 30 + u * 210;
+          const dist = 45 + u * 210;
           fX = tx - dist;
           pX = tx + dist;
           fY = armY + u * 18;
@@ -3784,7 +3803,7 @@
           ctx.rotate(rot);
           if (depth < -0.15) ctx.globalAlpha *= 0.78;
           if (S.hasImage('prop_kiss_left')) {
-            S.drawSprite(ctx, 'prop_kiss_left', -56, -135, 112, 180, { time: state.time });
+            S.drawSprite(ctx, 'prop_kiss_left', -55, -182, 110, 240, { time: state.time });
           } else {
             ctx.fillStyle = '#00b4d8';
             ctx.strokeStyle = '#ffd166';
@@ -3819,7 +3838,7 @@
           ctx.rotate(rot);
           if (depth < -0.15) ctx.globalAlpha *= 0.78;
           if (S.hasImage('prop_kiss_right')) {
-            S.drawSprite(ctx, 'prop_kiss_right', -56, -135, 112, 180, { time: state.time });
+            S.drawSprite(ctx, 'prop_kiss_right', -55, -182, 110, 240, { time: state.time });
           } else {
             ctx.fillStyle = '#e63946';
             ctx.strokeStyle = '#ffd166';
@@ -3863,7 +3882,7 @@
         if (ke.phase === 'kiss') {
           const pulse = 1 + Math.sin(ke.timer * 24) * 0.14;
           ctx.save();
-          ctx.translate(tx, ty - 76);
+          ctx.translate(tx, ty - 28);
           ctx.scale(pulse, pulse);
           ctx.fillStyle = '#ff4d8d';
           ctx.strokeStyle = '#ffffff';
