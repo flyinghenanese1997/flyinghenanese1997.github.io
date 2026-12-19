@@ -96,6 +96,7 @@
     hitstop: 0,
     shake: 0,
     banner: null, // { title, sub, timer, maxTimer }
+    bannerQueue: [], // queued banners so newer toasts never overwrite active ones
     danmaku: [], // active right-to-left scrolling comments
     danmakuQueue: [], // staggered pending comments { text, color, size, delay }
     particles: [],
@@ -129,6 +130,7 @@
     state.hitstop = 0;
     state.shake = 0;
     state.banner = null;
+    state.bannerQueue = [];
     state.danmaku = [];
     state.danmakuQueue = [];
     state.particles = [];
@@ -193,8 +195,16 @@
   }
 
   function showBanner(title, sub, duration = 2.6) {
-    const dur = Math.max(4.0, duration * 1.55);
-    state.banner = { title, sub, timer: dur, maxTimer: dur };
+    const dur = Math.max(3.6, duration * 1.4);
+    const item = { title, sub, timer: dur, maxTimer: dur };
+    // Avoid queuing an identical consecutive banner
+    const last = state.bannerQueue.length ? state.bannerQueue[state.bannerQueue.length - 1] : state.banner;
+    if (last && last.title === title && last.sub === sub) return;
+    if (!state.banner) {
+      state.banner = item;
+    } else if (state.bannerQueue.length < 5) {
+      state.bannerQueue.push(item);
+    }
   }
 
   // --- Bilibili-style Right-to-Left Scrolling Danmaku Engine ---
@@ -520,8 +530,11 @@
     state.gates = [];
     state.particles = [];
     state.banner = null;
+    state.bannerQueue = [];
     state.danmakuQueue = [];
     state.cannon = null;
+    state.banner = null;
+    state.bannerQueue = [];
     state.endCardShown = false;
     state.scriptFlags.winDmFired = false;
     state.scriptFlags.towerPlanted = false;
@@ -707,10 +720,14 @@
       }
     }
 
-    // Banner, danmaku queue, active danmaku & particles
+    // Banner queue (never overwrite an active toast; show next when current finishes)
     if (state.banner) {
       state.banner.timer -= dt;
-      if (state.banner.timer <= 0) state.banner = null;
+      if (state.banner.timer <= 0) {
+        state.banner = state.bannerQueue.length ? state.bannerQueue.shift() : null;
+      }
+    } else if (state.bannerQueue.length) {
+      state.banner = state.bannerQueue.shift();
     }
     for (let i = state.danmakuQueue.length - 1; i >= 0; i--) {
       const q = state.danmakuQueue[i];
@@ -769,23 +786,23 @@
 
     if (state.mode === 'INTRO_LAUNCH') {
       state.phaseTime += dt;
-      if (state.phaseTime >= 2.35 && !state.scriptFlags.launchDmFired) {
+      if (state.phaseTime >= 3.05 && !state.scriptFlags.launchDmFired) {
         state.scriptFlags.launchDmFired = true;
         spawnDanmakuWave('dm_launch_', { count: 8, interval: 0.18, accentColor: '#ffd166' });
       }
-      if (state.phaseTime >= 4.4) finishIntro();
+      if (state.phaseTime >= 5.6) finishIntro();
       return;
     }
 
     if (state.mode === 'ENDING_WIN') {
       state.phaseTime += dt;
-      if (state.phaseTime >= 1.35 && !state.scriptFlags.winDmFired) {
+      if (state.phaseTime >= 2.6 && !state.scriptFlags.winDmFired) {
         state.scriptFlags.winDmFired = true;
         const winPrefix = isHiddenZhengzhouEnding() ? 'dm_win_zz_' : 'dm_win_sh_';
         spawnDanmakuWave(winPrefix, { count: 11, hype: 3, interval: 0.24, accentColor: '#ffd166' });
       }
-      // Fire slam shake, dust burst, and rumble SFX at exact visual touchdown (t = 2.98s)
-      if (state.phaseTime >= 2.98 && !state.scriptFlags.towerPlanted) {
+      // Fire slam shake, dust burst, and rumble SFX at exact visual touchdown (t = 5.08s)
+      if (state.phaseTime >= 5.08 && !state.scriptFlags.towerPlanted) {
         state.scriptFlags.towerPlanted = true;
         state.shake = 22;
         global.SoundFX.towerPlant();
@@ -813,7 +830,7 @@
         cf.rot += dt * 4;
         if (cf.y > H + 10) cf.y = -10;
       }
-      if (state.phaseTime >= 3.65) {
+      if (state.phaseTime >= 6.0) {
         showVictoryOverlay();
       }
       return;
@@ -1883,15 +1900,15 @@
     const S = global.SpriteBank;
     const C = global.CopyStore;
 
-    // Oriental Pearl lifting off after t = 1.3s
-    const lift = t > 1.3 ? Math.pow(t - 1.3, 2) * 350 : 0;
+    // Oriental Pearl lifting off after t = 1.6s
+    const lift = t > 1.6 ? Math.pow(t - 1.6, 2) * 260 : 0;
     const pearlY = H - 310 - lift;
-    S.drawSprite(ctx, t > 1.1 ? 'boss_pearl_alien' : 'boss_pearl_clean', W / 2 - 66, pearlY, 132, 240, { time: state.time });
+    S.drawSprite(ctx, t > 1.3 ? 'boss_pearl_alien' : 'boss_pearl_clean', W / 2 - 66, pearlY, 132, 240, { time: state.time });
 
     // UFO tractor beam descending
-    const ufoY = t < 1.0 ? -40 + t * 155 : 115 - lift;
+    const ufoY = t < 1.1 ? -40 + t * 140 : 114 - lift;
     S.drawSprite(ctx, 'enemy_ufo', W / 2 - 44, ufoY, 88, 52, { time: state.time });
-    if (t > 0.5 && t < 2.5) {
+    if (t > 0.5 && t < 3.2) {
       ctx.fillStyle = 'rgba(199, 125, 255, 0.28)';
       ctx.beginPath();
       ctx.moveTo(W / 2 - 26, ufoY + 42);
@@ -1902,19 +1919,19 @@
       ctx.fill();
     }
 
-    // Snowman puts on Superman cape at t = 2.35s and blasts upward!
-    const capeOn = t >= 2.35;
-    const chaseLift = t > 2.95 ? Math.pow(t - 2.95, 2) * 440 : 0;
+    // Snowman puts on Superman cape at t = 3.0s and blasts upward!
+    const capeOn = t >= 3.0;
+    const chaseLift = t > 4.05 ? Math.pow(t - 4.05, 2) * 440 : 0;
     S.drawSprite(ctx, 'player_snowman', 70, H - 140 - chaseLift, 54, 70, {
       time: state.time,
       cape: capeOn
     });
-    if (t >= 2.35 && t < 3.05) {
+    if (t >= 3.0 && t < 4.15) {
       S.drawLabel(ctx, '唰！披上超人披风！', 110, H - 155, '#ffd166', 13);
     }
 
-    if (t >= 0.25) {
-      const line = t < 2.35 ? C.get('intro_launch_2') : C.get('intro_launch_3');
+    if (t >= 0.15) {
+      const line = t < 3.0 ? C.get('intro_launch_2') : C.get('intro_launch_3');
       drawDialogBox(line, 58);
     }
   }
@@ -1933,7 +1950,7 @@
     const pearlH = isHiddenZZ ? 242 : 250;
 
     // Fade in full 9:16 destination night scene (with 16px overscan so slam shake never shows black edges)!
-    const cityProgress = Math.min(1, Math.max(0, (t - 0.65) / 1.25));
+    const cityProgress = Math.min(1, Math.max(0, (t - 1.8) / 1.35));
     const ease = 1 - Math.pow(1 - cityProgress, 3);
     if (cityProgress > 0) {
       if (S.hasImage(bgId)) {
@@ -1948,22 +1965,23 @@
       }
     }
 
-    if (t < 1.3) {
-      // Alien UFO popping off and fleeing!
-      const fleeY = 120 - t * 240;
-      S.drawSprite(ctx, 'boss_pearl_clean', W / 2 - 66, 150, 132, 240, { time: state.time });
-      S.drawSprite(ctx, 'enemy_ufo', W / 2 - 38 + t * 90, fleeY, 76, 44, { time: state.time });
+    if (t < 2.8) {
+      // Alien UFO panicking, wobbling, and fleeing upward so player has plenty of time to read its line!
+      const fleeY = 148 - t * 62;
+      const panicX = W / 2 - 38 + t * 34 + Math.sin(t * 26) * 10;
+      S.drawSprite(ctx, 'boss_pearl_clean', W / 2 - 66, 175, 132, 240, { time: state.time });
+      S.drawSprite(ctx, 'enemy_ufo', panicX, fleeY, 76, 44, { time: state.time });
       drawDialogBox(C.get('end_win_1'), 76);
-    } else if (t < 2.9) {
+    } else if (t < 5.0) {
       // Snowman princess-carrying Oriental Pearl down toward the target city slot!
-      const p = (t - 1.3) / 1.6;
+      const p = (t - 2.8) / 2.2;
       const carryX = W / 2 + (pearlCx - W / 2) * p;
       const carryY = 140 + p * (pearlBaseY - 120 - 140);
       S.drawSprite(ctx, 'ending_princess_carry', carryX - 96, carryY, 192, 128, { time: state.time });
       drawDialogBox(C.get(isHiddenZZ ? 'end_win_2_zz' : 'end_win_2_sh'), 76);
     } else {
       // Planted upright right in the reserved spot in Zhengzhou (hidden) or Shanghai Lujiazui (normal)!
-      const slamT = t - 2.9;
+      const slamT = t - 5.0;
       const slamOffset = slamT < 0.08 ? -26 * (1 - slamT / 0.08) : slamT < 0.28 ? Math.sin(((slamT - 0.08) / 0.2) * Math.PI) * -9 : 0;
       S.drawSprite(ctx, 'boss_pearl_clean', pearlCx - pearlW / 2, pearlBaseY - pearlH + slamOffset, pearlW, pearlH, { time: state.time });
       const snowX = isHiddenZZ ? pearlCx + 52 : pearlCx + 56;
@@ -1979,7 +1997,7 @@
         ctx.stroke();
         ctx.restore();
       }
-      if (t < 3.65) {
+      if (t < 6.0) {
         S.drawLabel(ctx, isHiddenZZ ? '轰隆！稳稳插在郑州！' : '轰隆！完美归位陆家嘴！', pearlCx, pearlBaseY - pearlH - 18, '#ffd166', 14);
       }
     }
