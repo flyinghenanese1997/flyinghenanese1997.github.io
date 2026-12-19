@@ -433,14 +433,19 @@
     p.ultCharge = Math.min(100, p.ultCharge + amount * mult);
   }
 
+  let iteratingEnemyBullets = false;
   function clearNormalEnemyBullets(cx, cy, radius, color = '#ffd166', scoreEach = 25) {
     let cleared = 0;
     for (let i = state.enemyBullets.length - 1; i >= 0; i--) {
       const eb = state.enemyBullets[i];
-      if (eb.reflectable) continue;
+      if (!eb || eb._dead || eb.reflectable) continue;
       if (radius === Infinity || Math.hypot(eb.x - cx, eb.y - cy) <= radius) {
         spawnParticles(eb.x, eb.y, color, 4, 95);
-        state.enemyBullets.splice(i, 1);
+        if (iteratingEnemyBullets) {
+          eb._dead = true;
+        } else {
+          state.enemyBullets.splice(i, 1);
+        }
         cleared++;
       }
     }
@@ -593,7 +598,9 @@
     state.phaseTime = 0;
     state.miniBoss = null;
     state.enemies = [];
+    state.enemyBullets = [];
     state.gates = [];
+    state.kissEvent = null;
     state.bossDeathTimer = 0;
     state.boss = {
       x: W / 2,
@@ -1014,6 +1021,7 @@
   function damagePlayer() {
     const p = state.player;
     if (!p || p.invuln > 0 || state.bossDeathTimer > 0) return;
+    if (state.boss && state.boss.phase === 3 && state.boss.hp <= 0) return;
     if (p.shield > 0) {
       p.shield--;
       p.invuln = 1.15;
@@ -1331,7 +1339,12 @@
     if (keys['ArrowDown'] || keys['KeyS']) dy += 1;
 
     // Standard Gamepad API support
-    const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+    let pads = [];
+    try {
+      pads = navigator.getGamepads ? navigator.getGamepads() : [];
+    } catch (_err) {
+      pads = [];
+    }
     const gp = pads && pads[0];
     if (gp) {
       if (Math.abs(gp.axes[0]) > 0.2) dx += gp.axes[0];
@@ -1391,8 +1404,16 @@
       if (Math.abs(p.vy) < 4) p.vy = 0;
     }
 
+    if (!Number.isFinite(p.vx)) p.vx = 0;
+    if (!Number.isFinite(p.vy)) p.vy = 0;
     p.x += p.vx * dt;
     p.y += p.vy * dt;
+    if (!Number.isFinite(p.x) || !Number.isFinite(p.y)) {
+      p.x = W / 2;
+      p.y = H - 140;
+      p.vx = 0;
+      p.vy = 0;
+    }
 
     // Boundary clamp (with minor rocket rebound during CCTV boost!)
     const bounce = isCctv ? -0.32 : 0;
@@ -1532,19 +1553,21 @@
       if (p.afterimages.length < 8 && Math.random() < 0.65) {
         p.afterimages.push({ x: p.x, y: p.y, tilt: p.tiltAngle, life: 0.2, maxLife: 0.2 });
       }
-      pushParticle({ x: p.x - 16, y: p.y + 40, vx: -25 + Math.random() * 50 - p.vx * 0.15, vy: 310 + Math.random() * 140, r: 5 + Math.random() * 2.5, color: '#38e8ff', life: 0.28, maxLife: 0.28 });
-      pushParticle({ x: p.x + 16, y: p.y + 40, vx: -25 + Math.random() * 50 - p.vx * 0.15, vy: 310 + Math.random() * 140, r: 5 + Math.random() * 2.5, color: '#ffffff', life: 0.24, maxLife: 0.24 });
-      if (Math.random() < 0.5) {
-        pushParticle({
-          x: p.x + (Math.random() < 0.5 ? -16 : 16),
-          y: p.y + 46,
-          vx: -30 + Math.random() * 60,
-          vy: 380 + Math.random() * 120,
-          r: 4,
-          color: '#ffd166',
-          life: 0.2,
-          maxLife: 0.2
-        });
+      if (state.particles.length < MAX_PARTICLES - 48 && Math.random() < 0.75) {
+        pushParticle({ x: p.x - 16, y: p.y + 40, vx: -25 + Math.random() * 50 - p.vx * 0.15, vy: 310 + Math.random() * 140, r: 5 + Math.random() * 2.5, color: '#38e8ff', life: 0.28, maxLife: 0.28 });
+        pushParticle({ x: p.x + 16, y: p.y + 40, vx: -25 + Math.random() * 50 - p.vx * 0.15, vy: 310 + Math.random() * 140, r: 5 + Math.random() * 2.5, color: '#ffffff', life: 0.24, maxLife: 0.24 });
+        if (Math.random() < 0.5) {
+          pushParticle({
+            x: p.x + (Math.random() < 0.5 ? -16 : 16),
+            y: p.y + 46,
+            vx: -30 + Math.random() * 60,
+            vy: 380 + Math.random() * 120,
+            r: 4,
+            color: '#ffd166',
+            life: 0.2,
+            maxLife: 0.2
+          });
+        }
       }
     }
 
@@ -2303,133 +2326,136 @@
       e.age += dt;
       if (e.flash > 0) e.flash -= dt;
 
-      if (e.type === 'kamikaze') {
-        if (e.aiState === 'enter') {
-          e.y += e.vy * dt;
-          if (e.y >= e.targetY) {
-            e.aiState = 'aim';
-            e.aiTimer = 0.65;
-            e.aimX = state.player.x;
-          }
-        } else if (e.aiState === 'aim') {
-          e.aiTimer -= dt;
-          if (e.aiTimer > 0.2) e.aimX = state.player.x;
-          if (e.aiTimer <= 0) {
-            e.aiState = 'dive';
-            const ang = Math.atan2(state.player.y - e.y, e.aimX - e.x);
-            e.vx = Math.cos(ang) * 340;
-            e.vy = Math.max(240, Math.sin(ang) * 340);
-          }
-        } else {
-          e.x += e.vx * dt;
-          e.y += e.vy * dt;
-        }
-      } else if (e.type === 'sniper') {
-        if (e.aiState === 'enter') {
-          e.y += e.vy * dt;
-          if (e.y >= e.targetY) {
-            e.aiState = 'aim';
-            e.aiTimer = 1.3;
-            e.aimX = state.player.x;
-            global.SoundFX.laserWarn();
-          }
-        } else if (e.aiState === 'aim') {
-          e.aiTimer -= dt;
-          if (e.aiTimer > 0.35) e.aimX = state.player.x;
-          if (e.aiTimer <= 0) {
-            e.aiState = 'fire';
-            e.aiTimer = 0.4;
-            global.SoundFX.laserFire();
-          }
-        } else if (e.aiState === 'fire') {
-          e.aiTimer -= dt;
-          // Narrow sniper beam hit check
-          if (state.player.y > e.y + 12) {
-            const tLine = Math.max(0, Math.min(1, (state.player.y - e.y) / Math.max(1, H - e.y)));
-            const bxAtP = e.x + (e.aimX - e.x) * tLine;
-            if (Math.abs(state.player.x - bxAtP) < 14) {
-              damagePlayer();
+      let rammedPlayer = false;
+      if (e.hp > 0) {
+        if (e.type === 'kamikaze') {
+          if (e.aiState === 'enter') {
+            e.y += e.vy * dt;
+            if (e.y >= e.targetY) {
+              e.aiState = 'aim';
+              e.aiTimer = 0.65;
+              e.aimX = state.player.x;
             }
-          }
-          if (e.aiTimer <= 0) {
-            e.shotsLeft--;
-            if (e.shotsLeft > 0) {
-              // Generous 2.6s recovery cooldown before aiming a second beam!
-              e.aiState = 'cooldown';
-              e.aiTimer = 2.6;
-            } else {
-              e.aiState = 'leave';
-            }
-          }
-        } else if (e.aiState === 'cooldown') {
-          e.aiTimer -= dt;
-          if (e.aiTimer <= 0) {
-            e.aiState = 'aim';
-            e.aiTimer = 1.35;
-            e.aimX = state.player.x;
-            global.SoundFX.laserWarn();
-          }
-        } else {
-          e.y -= 130 * dt;
-          if (e.y < -60) {
-            state.enemies.splice(i, 1);
-            continue;
-          }
-        }
-      } else {
-        // ufo | drone | shield_ufo
-        e.y += e.vy * dt;
-        e.x = Math.max(28, Math.min(W - 28, e.baseX + Math.sin(e.age * e.swayFreq) * e.swayAmp));
-
-        e.shootCd -= dt;
-        // Fair fire window: never snipe right from top border (y > 48)
-        if (e.shootCd <= 0 && e.y > 48 && e.y < H * 0.64) {
-          if (e.type === 'shield_ufo') {
-            e.shootCd = 1.85;
-            for (let k = -1; k <= 1; k++) {
-              const ang = Math.PI / 2 + k * 0.28;
-              pushEnemyBullet({
-                x: e.x,
-                y: e.y + 18,
-                vx: Math.cos(ang) * 182,
-                vy: Math.sin(ang) * 182,
-                r: 6,
-                reflectable: false,
-                color: '#ff9f1c'
-              });
+          } else if (e.aiState === 'aim') {
+            e.aiTimer -= dt;
+            if (e.aiTimer > 0.2) e.aimX = state.player.x;
+            if (e.aiTimer <= 0) {
+              e.aiState = 'dive';
+              const ang = Math.atan2(state.player.y - e.y, e.aimX - e.x);
+              e.vx = Math.cos(ang) * 340;
+              e.vy = Math.max(240, Math.sin(ang) * 340);
             }
           } else {
-            e.shootCd = e.type === 'drone' ? 1.65 : 2.05;
-            const ang = Math.atan2(state.player.y - e.y, state.player.x - e.x);
-            pushEnemyBullet({
-              x: e.x,
-              y: e.y + 16,
-              vx: Math.cos(ang) * (e.type === 'drone' ? 172 : 188),
-              vy: Math.sin(ang) * (e.type === 'drone' ? 172 : 188),
-              r: e.type === 'drone' ? 13 : 5.5,
-              reflectable: e.type === 'drone'
-            });
+            e.x += e.vx * dt;
+            e.y += e.vy * dt;
+          }
+        } else if (e.type === 'sniper') {
+          if (e.aiState === 'enter') {
+            e.y += e.vy * dt;
+            if (e.y >= e.targetY) {
+              e.aiState = 'aim';
+              e.aiTimer = 1.3;
+              e.aimX = state.player.x;
+              global.SoundFX.laserWarn();
+            }
+          } else if (e.aiState === 'aim') {
+            e.aiTimer -= dt;
+            if (e.aiTimer > 0.35) e.aimX = state.player.x;
+            if (e.aiTimer <= 0) {
+              e.aiState = 'fire';
+              e.aiTimer = 0.4;
+              global.SoundFX.laserFire();
+            }
+          } else if (e.aiState === 'fire') {
+            e.aiTimer -= dt;
+            // Narrow sniper beam hit check (aligned with drawn emitter at e.y + 18)
+            const emitY = e.y + 18;
+            if (state.player.y > emitY) {
+              const tLine = Math.max(0, Math.min(1, (state.player.y - emitY) / Math.max(1, H - emitY)));
+              const bxAtP = e.x + (e.aimX - e.x) * tLine;
+              if (Math.abs(state.player.x - bxAtP) < 14) {
+                damagePlayer();
+              }
+            }
+            if (e.aiTimer <= 0) {
+              e.shotsLeft--;
+              if (e.shotsLeft > 0) {
+                // Generous 2.6s recovery cooldown before aiming a second beam!
+                e.aiState = 'cooldown';
+                e.aiTimer = 2.6;
+              } else {
+                e.aiState = 'leave';
+              }
+            }
+          } else if (e.aiState === 'cooldown') {
+            e.aiTimer -= dt;
+            if (e.aiTimer <= 0) {
+              e.aiState = 'aim';
+              e.aiTimer = 1.35;
+              e.aimX = state.player.x;
+              global.SoundFX.laserWarn();
+            }
+          } else {
+            e.y -= 130 * dt;
+            if (e.y < -60) {
+              state.enemies.splice(i, 1);
+              continue;
+            }
+          }
+        } else {
+          // ufo | drone | shield_ufo
+          e.y += e.vy * dt;
+          e.x = Math.max(28, Math.min(W - 28, e.baseX + Math.sin(e.age * e.swayFreq) * e.swayAmp));
+
+          e.shootCd -= dt;
+          // Fair fire window: never snipe right from top border (y > 48)
+          if (e.shootCd <= 0 && e.y > 48 && e.y < H * 0.64) {
+            if (e.type === 'shield_ufo') {
+              e.shootCd = 1.85;
+              for (let k = -1; k <= 1; k++) {
+                const ang = Math.PI / 2 + k * 0.28;
+                pushEnemyBullet({
+                  x: e.x,
+                  y: e.y + 18,
+                  vx: Math.cos(ang) * 182,
+                  vy: Math.sin(ang) * 182,
+                  r: 6,
+                  reflectable: false,
+                  color: '#ff9f1c'
+                });
+              }
+            } else {
+              e.shootCd = e.type === 'drone' ? 1.65 : 2.05;
+              const ang = Math.atan2(state.player.y - e.y, state.player.x - e.x);
+              pushEnemyBullet({
+                x: e.x,
+                y: e.y + 16,
+                vx: Math.cos(ang) * (e.type === 'drone' ? 172 : 188),
+                vy: Math.sin(ang) * (e.type === 'drone' ? 172 : 188),
+                r: e.type === 'drone' ? 13 : 5.5,
+                reflectable: e.type === 'drone'
+              });
+            }
           }
         }
-      }
 
-      // Collision with player (CCTV thruster grants enlarged ramming shockwave against minions!)
-      let rammedPlayer = false;
-      const ramRadius = state.player.cctvTimer > 0 ? 54 : 32;
-      if (Math.hypot(e.x - state.player.x, e.y - state.player.y) < ramRadius) {
-        if (state.player.cctvTimer > 0) {
-          const ramPts = e.type === 'kamikaze' ? 350 : 220;
-          state.score += Math.round(ramPts * state.scoreMult);
-          addUltCharge(4.5);
-          state.shake = Math.max(state.shake, 6);
-          spawnParticles(e.x, e.y, '#38e8ff', 22, 260);
-          spawnParticles(e.x, e.y, '#ffffff', 10, 180);
-          pushFloatText(e.x, e.y - 12, `撞爆 +${Math.round(ramPts * state.scoreMult)}`, '#38e8ff', 13);
-        } else {
-          rammedPlayer = true;
-          damagePlayer();
+        // Collision with player (CCTV thruster grants enlarged ramming shockwave against minions!)
+        const ramRadius = state.player.cctvTimer > 0 ? 54 : 32;
+        if (Math.hypot(e.x - state.player.x, e.y - state.player.y) < ramRadius) {
+          if (state.player.cctvTimer > 0) {
+            const ramPts = e.type === 'kamikaze' ? 350 : 220;
+            state.score += Math.round(ramPts * state.scoreMult);
+            addUltCharge(4.5);
+            state.shake = Math.max(state.shake, 6);
+            spawnParticles(e.x, e.y, '#38e8ff', 22, 260);
+            spawnParticles(e.x, e.y, '#ffffff', 10, 180);
+            pushFloatText(e.x, e.y - 12, `撞爆 +${Math.round(ramPts * state.scoreMult)}`, '#38e8ff', 13);
+          } else {
+            rammedPlayer = true;
+            damagePlayer();
+          }
+          e.hp = 0;
         }
-        e.hp = 0;
       }
 
       if (e.hp <= 0) {
@@ -2681,36 +2707,47 @@
     }
 
     // Enemy bullets (fair 11px core hitbox + Graze reward ring!)
+    // Defer splices during iteration so shield-break shockwave (clearNormalEnemyBullets) never shifts indices
     const p = state.player;
     const grazeOuter = state.pickedGate1 === 'qiuku' ? 42 : 33;
-    for (let i = state.enemyBullets.length - 1; i >= 0; i--) {
-      const b = state.enemyBullets[i];
-      b.x += b.vx * dt;
-      b.y += b.vy * dt;
+    iteratingEnemyBullets = true;
+    try {
+      for (let i = state.enemyBullets.length - 1; i >= 0; i--) {
+        const b = state.enemyBullets[i];
+        if (!b || b._dead) continue;
+        b.x += b.vx * dt;
+        b.y += b.vy * dt;
 
-      const dist = Math.hypot(b.x - p.x, b.y - p.y);
-      if (dist < b.r + 11) {
-        state.enemyBullets.splice(i, 1);
-        damagePlayer();
-        continue;
-      }
+        const dist = Math.hypot(b.x - p.x, b.y - p.y);
+        if (dist < b.r + 11) {
+          b._dead = true;
+          damagePlayer();
+          continue;
+        }
 
-      if (!b.grazed && dist < b.r + grazeOuter) {
-        b.grazed = true;
-        state.grazeCount++;
-        const grazeUlt = state.pickedGate1 === 'qiuku' ? 1.8 : 1.2;
-        addUltCharge(grazeUlt);
-        state.score += Math.round(25 * state.scoreMult);
-        spawnParticles((p.x + b.x) / 2, (p.y + b.y) / 2, '#fff3b0', 3, 95);
-        global.SoundFX.graze();
-        if (state.grazeCount % 5 === 0) {
-          pushFloatText(p.x, p.y - 34, `擦弹 ×${state.grazeCount}!`, '#fff3b0', 12);
+        if (!b.grazed && dist < b.r + grazeOuter) {
+          b.grazed = true;
+          state.grazeCount++;
+          const grazeUlt = state.pickedGate1 === 'qiuku' ? 1.8 : 1.2;
+          addUltCharge(grazeUlt);
+          state.score += Math.round(25 * state.scoreMult);
+          spawnParticles((p.x + b.x) / 2, (p.y + b.y) / 2, '#fff3b0', 3, 95);
+          global.SoundFX.graze();
+          if (state.grazeCount % 5 === 0) {
+            pushFloatText(p.x, p.y - 34, `擦弹 ×${state.grazeCount}!`, '#fff3b0', 12);
+          }
+        }
+
+        if (b.y > H + 40 || b.y < -40 || b.x < -40 || b.x > W + 40) {
+          b._dead = true;
         }
       }
-
-      if (b.y > H + 40 || b.y < -40 || b.x < -40 || b.x > W + 40) {
-        state.enemyBullets.splice(i, 1);
-      }
+    } finally {
+      iteratingEnemyBullets = false;
+    }
+    for (let i = state.enemyBullets.length - 1; i >= 0; i--) {
+      const b = state.enemyBullets[i];
+      if (!b || b._dead) state.enemyBullets.splice(i, 1);
     }
   }
 
@@ -2734,6 +2771,37 @@
   }
 
   // --- Rendering ---
+  let skyDayGrad = null;
+  let skySpaceGrad = null;
+  let earthGrad = null;
+  function getSkyGrad(isSpace) {
+    if (isSpace) {
+      if (!skySpaceGrad) {
+        skySpaceGrad = ctx.createLinearGradient(0, 0, 0, H);
+        skySpaceGrad.addColorStop(0, '#040712');
+        skySpaceGrad.addColorStop(0.65, '#0b1430');
+        skySpaceGrad.addColorStop(1, '#142954');
+      }
+      return skySpaceGrad;
+    }
+    if (!skyDayGrad) {
+      skyDayGrad = ctx.createLinearGradient(0, 0, 0, H);
+      skyDayGrad.addColorStop(0, '#101b3d');
+      skyDayGrad.addColorStop(0.55, '#1d356b');
+      skyDayGrad.addColorStop(1, '#314e8a');
+    }
+    return skyDayGrad;
+  }
+  function getEarthGrad() {
+    if (!earthGrad) {
+      earthGrad = ctx.createRadialGradient(W / 2, H + 260, 220, W / 2, H + 260, 420);
+      earthGrad.addColorStop(0, '#2a9df4');
+      earthGrad.addColorStop(0.78, '#1167b1');
+      earthGrad.addColorStop(1, 'rgba(56, 232, 255, 0)');
+    }
+    return earthGrad;
+  }
+
   function drawBackground() {
     const progress =
       state.mode === 'TITLE' || state.mode === 'INTRO' || state.mode === 'INTRO_LAUNCH'
@@ -2743,17 +2811,7 @@
           : Math.min(1, state.ascentTime / state.ascentDuration);
 
     // Sky gradient transitions from Bund twilight -> Deep Space
-    const grad = ctx.createLinearGradient(0, 0, 0, H);
-    if (progress < 0.5) {
-      grad.addColorStop(0, '#101b3d');
-      grad.addColorStop(0.55, '#1d356b');
-      grad.addColorStop(1, '#314e8a');
-    } else {
-      grad.addColorStop(0, '#040712');
-      grad.addColorStop(0.65, '#0b1430');
-      grad.addColorStop(1, '#142954');
-    }
-    ctx.fillStyle = grad;
+    ctx.fillStyle = getSkyGrad(progress >= 0.5);
     ctx.fillRect(-20, -20, W + 40, H + 40);
 
     // Stars fade in as we ascend
@@ -2781,11 +2839,7 @@
       const earthAlpha = Math.min(1, (progress - 0.75) / 0.25);
       ctx.save();
       ctx.globalAlpha = earthAlpha;
-      const eGrad = ctx.createRadialGradient(W / 2, H + 260, 220, W / 2, H + 260, 420);
-      eGrad.addColorStop(0, '#2a9df4');
-      eGrad.addColorStop(0.78, '#1167b1');
-      eGrad.addColorStop(1, 'rgba(56, 232, 255, 0)');
-      ctx.fillStyle = eGrad;
+      ctx.fillStyle = getEarthGrad();
       ctx.beginPath();
       ctx.arc(W / 2, H + 260, 400, Math.PI, 0);
       ctx.fill();
@@ -4124,60 +4178,69 @@
     // Right-to-left scrolling danmaku layer is drawn in render() so it works in Intro/Gameplay/Ending!
   }
 
+  let danmakuLayerDirty = false;
   function drawDanmakuLayer() {
-    if (danmakuCanvas && dCtx !== ctx) {
+    const hasDanmaku = state.danmaku.length > 0;
+    if (danmakuCanvas && dCtx !== ctx && (hasDanmaku || danmakuLayerDirty)) {
       dCtx.clearRect(0, 0, W, H);
     }
-    if (!state.danmaku.length) return;
+    danmakuLayerDirty = hasDanmaku;
+    if (!hasDanmaku) return;
     dCtx.save();
-    dCtx.globalAlpha = 0.94;
-    dCtx.textAlign = 'left';
-    dCtx.textBaseline = 'middle';
-    for (const d of state.danmaku) {
-      dCtx.font = `700 ${d.size}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      dCtx.lineWidth = 3.5;
-      dCtx.strokeStyle = 'rgba(0, 0, 0, 0.88)';
-      dCtx.strokeText(d.text, d.x, d.y);
-      dCtx.fillStyle = d.color;
-      dCtx.fillText(d.text, d.x, d.y);
+    try {
+      dCtx.globalAlpha = 0.94;
+      dCtx.textAlign = 'left';
+      dCtx.textBaseline = 'middle';
+      for (const d of state.danmaku) {
+        dCtx.font = `700 ${d.size}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+        dCtx.lineWidth = 3.5;
+        dCtx.strokeStyle = 'rgba(0, 0, 0, 0.88)';
+        dCtx.strokeText(d.text, d.x, d.y);
+        dCtx.fillStyle = d.color;
+        dCtx.fillText(d.text, d.x, d.y);
+      }
+    } finally {
+      dCtx.restore();
     }
-    dCtx.restore();
   }
 
   function render() {
     ctx.save();
-    if (state.shake > 0) {
-      ctx.translate((Math.random() - 0.5) * state.shake, (Math.random() - 0.5) * state.shake);
+    try {
+      if (state.shake > 0) {
+        ctx.translate((Math.random() - 0.5) * state.shake, (Math.random() - 0.5) * state.shake);
+      }
+
+      drawBackground();
+
+      if (state.mode === 'TITLE') {
+        global.SpriteBank.drawSprite(ctx, 'boss_pearl_clean', W / 2 - 58, H - 300, 116, 230, { time: state.time });
+        global.SpriteBank.drawSprite(ctx, 'player_snowman', 72, H - 150, 52, 68, { time: state.time, cape: true });
+      } else if (state.mode === 'INTRO') {
+        drawIntro();
+      } else if (state.mode === 'INTRO_LAUNCH') {
+        drawLaunchCutscene();
+      } else if (state.mode === 'ASCENT' || state.mode === 'BOSS') {
+        drawGameplay();
+      } else if (state.mode === 'ENDING_WIN') {
+        drawEndingWin();
+      } else if (state.mode === 'ENDING_LOSE') {
+        drawGameplay();
+      }
+    } finally {
+      ctx.restore();
     }
-
-    drawBackground();
-
-    if (state.mode === 'TITLE') {
-      global.SpriteBank.drawSprite(ctx, 'boss_pearl_clean', W / 2 - 58, H - 300, 116, 230, { time: state.time });
-      global.SpriteBank.drawSprite(ctx, 'player_snowman', 72, H - 150, 52, 68, { time: state.time, cape: true });
-    } else if (state.mode === 'INTRO') {
-      drawIntro();
-    } else if (state.mode === 'INTRO_LAUNCH') {
-      drawLaunchCutscene();
-    } else if (state.mode === 'ASCENT' || state.mode === 'BOSS') {
-      drawGameplay();
-    } else if (state.mode === 'ENDING_WIN') {
-      drawEndingWin();
-    } else if (state.mode === 'ENDING_LOSE') {
-      drawGameplay();
-    }
-
-    ctx.restore();
     drawDanmakuLayer();
   }
 
   // --- Event Listeners ---
   function getCanvasPos(clientX, clientY) {
     const rect = canvas.getBoundingClientRect();
-    return {
-      x: ((clientX - rect.left) / rect.width) * W,
-      y: ((clientY - rect.top) / rect.height) * H
-    };
+    if (!rect || rect.width <= 0 || rect.height <= 0) return null;
+    const x = ((clientX - rect.left) / rect.width) * W;
+    const y = ((clientY - rect.top) / rect.height) * H;
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+    return { x, y };
   }
 
   canvas.addEventListener('pointerdown', (e) => {
@@ -4207,6 +4270,7 @@
       return;
     }
     const pos = getCanvasPos(e.clientX, e.clientY);
+    if (!pos) return;
     pointer.active = true;
     pointer.id = e.pointerId;
     pointer.lastX = pos.x;
@@ -4224,6 +4288,7 @@
     if (!pointer.active || e.pointerId !== pointer.id || !state.player) return;
     if (state.mode !== 'ASCENT' && state.mode !== 'BOSS') return;
     const pos = getCanvasPos(e.clientX, e.clientY);
+    if (!pos) return;
     const dragMult = state.player.cctvTimer > 0 ? 1.55 : 1.0;
     pointer.targetX = Math.max(28, Math.min(W - 28, pointer.targetX + (pos.x - pointer.lastX) * dragMult));
     pointer.targetY = Math.max(90, Math.min(H - 56, pointer.targetY + (pos.y - pointer.lastY) * dragMult));
@@ -4232,12 +4297,13 @@
   });
 
   function releasePointer(e) {
-    if (pointer.id !== null && e.pointerId !== pointer.id) return;
+    if (pointer.id !== null && e && e.pointerId != null && e.pointerId !== pointer.id) return;
     pointer.active = false;
     pointer.id = null;
   }
-  canvas.addEventListener('pointerup', releasePointer);
-  canvas.addEventListener('pointercancel', releasePointer);
+  window.addEventListener('pointerup', releasePointer);
+  window.addEventListener('pointercancel', releasePointer);
+  canvas.addEventListener('lostpointercapture', releasePointer);
 
   // Multi-touch safety + prevent iOS Safari / WeChat rubber-band pull-down scrolling on stage
   if (stageWrap) {
@@ -4365,15 +4431,46 @@
     }
   });
 
-  // Main loop
+  // Main loop with fault-tolerant guard & diagnostic breadcrumb
   let lastTs = null;
+  let rafErrorCount = 0;
   function loop(ts) {
     if (lastTs === null) lastTs = ts;
-    const dt = Math.max(0, Math.min(0.05, (ts - lastTs) / 1000));
-    lastTs = ts;
-    update(dt);
-    render();
-    requestAnimationFrame(loop);
+    const rawDt = Number.isFinite(ts) ? (ts - lastTs) / 1000 : 0;
+    const dt = Number.isFinite(rawDt) ? Math.max(0, Math.min(0.05, rawDt)) : 0;
+    if (Number.isFinite(ts)) lastTs = ts;
+
+    let ok = false;
+    try {
+      update(dt);
+      render();
+      ok = true;
+      rafErrorCount = 0;
+    } catch (err) {
+      rafErrorCount++;
+      const b = state.boss;
+      const info = {
+        message: err && err.message ? err.message : String(err),
+        stack: err && err.stack ? String(err.stack).slice(0, 800) : '',
+        mode: state.mode,
+        ascentTime: Number(state.ascentTime.toFixed(2)),
+        bossPhase: b ? b.phase : null,
+        bossY: b ? Math.round(b.y) : null,
+        dt,
+        count: rafErrorCount
+      };
+      global.__LAST_GAME_ERROR__ = info;
+      if (rafErrorCount === 1 || rafErrorCount % 30 === 0) {
+        console.error('[snowking] loop error:', err, info);
+      }
+      if (IS_DEBUG && copySourceNoteEl) {
+        copySourceNoteEl.classList.remove('hidden');
+        copySourceNoteEl.textContent = `ERR(${rafErrorCount}): ${info.message}`;
+      }
+    }
+    if (ok || rafErrorCount < 12) {
+      requestAnimationFrame(loop);
+    }
   }
 
   // Boot immediately with bundled defaults so slow networks never stall first paint

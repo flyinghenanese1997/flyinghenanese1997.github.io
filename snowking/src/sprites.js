@@ -966,6 +966,17 @@
   }
 
   function drawSprite(ctx, id, x, y, w, h, opts = {}) {
+    if (
+      !ctx ||
+      !Number.isFinite(x) ||
+      !Number.isFinite(y) ||
+      !Number.isFinite(w) ||
+      !Number.isFinite(h) ||
+      w <= 0 ||
+      h <= 0
+    ) {
+      return;
+    }
     if (opts.flash && typeof document !== 'undefined') {
       // iOS Safari / WeChat compatible hit-flash via reusable scratch canvas (avoids ctx.filter)
       const pad = 24;
@@ -975,7 +986,7 @@
         flashCanvas = document.createElement('canvas');
         flashCtx = flashCanvas.getContext('2d');
       }
-      if (flashCtx) {
+      if (flashCtx && cw > 0 && ch > 0) {
         if (flashCanvas.width < cw) flashCanvas.width = cw;
         if (flashCanvas.height < ch) flashCanvas.height = ch;
         flashCtx.save();

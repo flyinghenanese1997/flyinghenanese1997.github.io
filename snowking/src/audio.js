@@ -122,32 +122,41 @@
 
   function ensureCtx() {
     if (muted) return null;
-    if (!ctx) {
-      const AudioCtx = global.AudioContext || global.webkitAudioContext;
-      if (!AudioCtx) return null;
-      ctx = new AudioCtx();
-      // Route all Web Audio output through a soft limiter to avoid speaker clipping
-      const gain = ctx.createGain();
-      gain.gain.value = 0.85;
-      if (typeof ctx.createDynamicsCompressor === 'function') {
-        const comp = ctx.createDynamicsCompressor();
-        comp.threshold.value = -10;
-        comp.knee.value = 12;
-        comp.ratio.value = 8;
-        comp.attack.value = 0.004;
-        comp.release.value = 0.12;
-        gain.connect(comp);
-        comp.connect(ctx.destination);
-      } else {
-        gain.connect(ctx.destination);
+    try {
+      if (ctx && ctx.state === 'closed') {
+        ctx = null;
+        masterOut = null;
+        towerNoiseBuf = null;
       }
-      masterOut = gain;
-      towerNoiseBuf = null;
+      if (!ctx) {
+        const AudioCtx = global.AudioContext || global.webkitAudioContext;
+        if (!AudioCtx) return null;
+        ctx = new AudioCtx();
+        // Route all Web Audio output through a soft limiter to avoid speaker clipping
+        const gain = ctx.createGain();
+        gain.gain.value = 0.85;
+        if (typeof ctx.createDynamicsCompressor === 'function') {
+          const comp = ctx.createDynamicsCompressor();
+          comp.threshold.value = -10;
+          comp.knee.value = 12;
+          comp.ratio.value = 8;
+          comp.attack.value = 0.004;
+          comp.release.value = 0.12;
+          gain.connect(comp);
+          comp.connect(ctx.destination);
+        } else {
+          gain.connect(ctx.destination);
+        }
+        masterOut = gain;
+        towerNoiseBuf = null;
+      }
+      if (ctx.state === 'suspended' || ctx.state === 'interrupted') {
+        ctx.resume().catch(() => {});
+      }
+      return ctx;
+    } catch (_e) {
+      return null;
     }
-    if (ctx.state === 'suspended') {
-      ctx.resume().catch(() => {});
-    }
-    return ctx;
   }
 
   function throttleSfx(key, minMs) {
@@ -161,37 +170,44 @@
   function tone(freqStart, freqEnd, duration, type = 'sine', gainVal = 0.08, delay = 0) {
     const c = ensureCtx();
     if (!c || !masterOut) return;
-    const now = c.currentTime + delay;
-    const osc = c.createOscillator();
-    const gain = c.createGain();
-    osc.type = type;
-    osc.frequency.setValueAtTime(freqStart, now);
-    if (freqEnd !== freqStart) {
-      osc.frequency.exponentialRampToValueAtTime(Math.max(20, freqEnd), now + duration);
-    }
-    gain.gain.setValueAtTime(gainVal, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
-    osc.connect(gain);
-    gain.connect(masterOut);
-    osc.start(now);
-    osc.stop(now + duration + 0.01);
+    if (!Number.isFinite(freqStart) || !Number.isFinite(freqEnd) || !Number.isFinite(duration) || duration <= 0) return;
+    try {
+      const safeDelay = Number.isFinite(delay) && delay > 0 ? delay : 0;
+      const now = c.currentTime + safeDelay;
+      const osc = c.createOscillator();
+      const gain = c.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(Math.max(20, freqStart), now);
+      if (freqEnd !== freqStart) {
+        osc.frequency.exponentialRampToValueAtTime(Math.max(20, freqEnd), now + duration);
+      }
+      gain.gain.setValueAtTime(Math.max(0.001, gainVal), now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+      osc.connect(gain);
+      gain.connect(masterOut);
+      osc.start(now);
+      osc.stop(now + duration + 0.01);
+    } catch (_e) {}
   }
 
   function scheduleAt(time, freq, duration, type, peakGain) {
-    if (!ctx || !masterOut || muted) return;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = type;
-    osc.frequency.setValueAtTime(freq, time);
+    if (!ctx || !masterOut || muted || ctx.state === 'closed') return;
+    if (!Number.isFinite(time) || !Number.isFinite(freq) || !Number.isFinite(duration) || duration <= 0) return;
+    try {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(Math.max(20, freq), time);
 
-    gain.gain.setValueAtTime(0.0001, time);
-    gain.gain.linearRampToValueAtTime(peakGain, time + 0.016);
-    gain.gain.exponentialRampToValueAtTime(0.0001, time + Math.max(0.05, duration));
+      gain.gain.setValueAtTime(0.0001, time);
+      gain.gain.linearRampToValueAtTime(Math.max(0.0002, peakGain), time + 0.016);
+      gain.gain.exponentialRampToValueAtTime(0.0001, time + Math.max(0.05, duration));
 
-    osc.connect(gain);
-    gain.connect(masterOut);
-    osc.start(time);
-    osc.stop(time + duration + 0.02);
+      osc.connect(gain);
+      gain.connect(masterOut);
+      osc.start(time);
+      osc.stop(time + duration + 0.02);
+    } catch (_e) {}
   }
 
   function stopAllCustomAudio(resetTime = true) {
@@ -208,68 +224,73 @@
   }
 
   function bgmTick() {
-    if (!bgm.playing || muted || !ctx) return;
-    const isJazz = bgm.track === 'yeshanghai';
-    const baseBpm = isJazz ? 108 : 152;
-    const melody = isJazz ? YESHANGHAI_MELODY : SUSANNA_MELODY;
-    const chords = isJazz ? YESHANGHAI_CHORDS : SUSANNA_CHORDS;
-    const beatSec = 60 / (baseBpm * (isJazz ? 1.0 : bgm.tempoMult));
-    const lookahead = 0.22;
+    if (!bgm.playing || muted || !ctx || ctx.state === 'closed') return;
+    try {
+      const isJazz = bgm.track === 'yeshanghai';
+      const baseBpm = isJazz ? 108 : 152;
+      const melody = isJazz ? YESHANGHAI_MELODY : SUSANNA_MELODY;
+      const chords = isJazz ? YESHANGHAI_CHORDS : SUSANNA_CHORDS;
+      const mult = Number.isFinite(bgm.tempoMult) && bgm.tempoMult > 0 ? bgm.tempoMult : 1.0;
+      const beatSec = 60 / (baseBpm * (isJazz ? 1.0 : mult));
+      const lookahead = 0.22;
 
-    if (bgm.nextMelodyTime < ctx.currentTime - 0.5) {
-      bgm.melodyIdx = 0;
-      bgm.beatIdx = 0;
-      bgm.nextMelodyTime = ctx.currentTime + 0.05;
-      bgm.nextBeatTime = ctx.currentTime + 0.05 + (isJazz ? 0 : beatSec);
-    }
+      if (bgm.nextMelodyTime < ctx.currentTime - 0.5) {
+        bgm.melodyIdx = 0;
+        bgm.beatIdx = 0;
+        bgm.nextMelodyTime = ctx.currentTime + 0.05;
+        bgm.nextBeatTime = ctx.currentTime + 0.05 + (isJazz ? 0 : beatSec);
+      }
 
-    while (bgm.nextMelodyTime < ctx.currentTime + lookahead) {
-      const [midi, beats] = melody[bgm.melodyIdx];
-      const dur = beats * beatSec;
-      if (midi !== null) {
+      let guard = 0;
+      while (bgm.nextMelodyTime < ctx.currentTime + lookahead && guard++ < 32) {
+        const [midi, beats] = melody[bgm.melodyIdx];
+        const dur = beats * beatSec;
+        if (midi !== null) {
+          if (isJazz) {
+            // Warm vintage Shanghai gramophone / lounge sax-piano synth
+            scheduleAt(bgm.nextMelodyTime, NOTE_FREQ(midi), dur * 0.92, 'sine', 0.085);
+            scheduleAt(bgm.nextMelodyTime, NOTE_FREQ(midi), dur * 0.85, 'triangle', 0.032);
+          } else {
+            // Bouncy 8-bit chiptune Oh! Susanna lead
+            scheduleAt(bgm.nextMelodyTime, NOTE_FREQ(midi), dur * 0.84, 'triangle', 0.068);
+            scheduleAt(bgm.nextMelodyTime, NOTE_FREQ(midi), dur * 0.55, 'square', 0.022);
+          }
+        }
+        bgm.nextMelodyTime += dur;
+        bgm.melodyIdx = (bgm.melodyIdx + 1) % melody.length;
+      }
+
+      guard = 0;
+      while (bgm.nextBeatTime < ctx.currentTime + lookahead && guard++ < 32) {
+        const barIdx = Math.floor(bgm.beatIdx / 4) % chords.length;
+        const beatInBar = bgm.beatIdx % 4;
+        const [rootMidi, c1, c2] = chords[barIdx];
+
         if (isJazz) {
-          // Warm vintage Shanghai gramophone / lounge sax-piano synth
-          scheduleAt(bgm.nextMelodyTime, NOTE_FREQ(midi), dur * 0.92, 'sine', 0.085);
-          scheduleAt(bgm.nextMelodyTime, NOTE_FREQ(midi), dur * 0.85, 'triangle', 0.032);
+          // Soft walking jazz bass + gentle off-beat lounge chord
+          if (beatInBar === 0) {
+            scheduleAt(bgm.nextBeatTime, NOTE_FREQ(rootMidi), beatSec * 0.85, 'sine', 0.06);
+          } else if (beatInBar === 2) {
+            scheduleAt(bgm.nextBeatTime, NOTE_FREQ(rootMidi + 7), beatSec * 0.85, 'sine', 0.05);
+          } else {
+            scheduleAt(bgm.nextBeatTime, NOTE_FREQ(c1), beatSec * 0.45, 'triangle', 0.022);
+            scheduleAt(bgm.nextBeatTime, NOTE_FREQ(c2), beatSec * 0.45, 'triangle', 0.02);
+          }
         } else {
-          // Bouncy 8-bit chiptune Oh! Susanna lead
-          scheduleAt(bgm.nextMelodyTime, NOTE_FREQ(midi), dur * 0.84, 'triangle', 0.068);
-          scheduleAt(bgm.nextMelodyTime, NOTE_FREQ(midi), dur * 0.55, 'square', 0.022);
+          if (beatInBar === 0) {
+            scheduleAt(bgm.nextBeatTime, NOTE_FREQ(rootMidi), beatSec * 0.72, 'triangle', 0.055);
+          } else if (beatInBar === 2) {
+            scheduleAt(bgm.nextBeatTime, NOTE_FREQ(rootMidi + 7), beatSec * 0.72, 'triangle', 0.048);
+          } else {
+            scheduleAt(bgm.nextBeatTime, NOTE_FREQ(c1), beatSec * 0.35, 'triangle', 0.025);
+            scheduleAt(bgm.nextBeatTime, NOTE_FREQ(c2), beatSec * 0.35, 'triangle', 0.022);
+          }
         }
+
+        bgm.nextBeatTime += beatSec;
+        bgm.beatIdx = (bgm.beatIdx + 1) % (chords.length * 4);
       }
-      bgm.nextMelodyTime += dur;
-      bgm.melodyIdx = (bgm.melodyIdx + 1) % melody.length;
-    }
-
-    while (bgm.nextBeatTime < ctx.currentTime + lookahead) {
-      const barIdx = Math.floor(bgm.beatIdx / 4) % chords.length;
-      const beatInBar = bgm.beatIdx % 4;
-      const [rootMidi, c1, c2] = chords[barIdx];
-
-      if (isJazz) {
-        // Soft walking jazz bass + gentle off-beat lounge chord
-        if (beatInBar === 0) {
-          scheduleAt(bgm.nextBeatTime, NOTE_FREQ(rootMidi), beatSec * 0.85, 'sine', 0.06);
-        } else if (beatInBar === 2) {
-          scheduleAt(bgm.nextBeatTime, NOTE_FREQ(rootMidi + 7), beatSec * 0.85, 'sine', 0.05);
-        } else {
-          scheduleAt(bgm.nextBeatTime, NOTE_FREQ(c1), beatSec * 0.45, 'triangle', 0.022);
-          scheduleAt(bgm.nextBeatTime, NOTE_FREQ(c2), beatSec * 0.45, 'triangle', 0.02);
-        }
-      } else {
-        if (beatInBar === 0) {
-          scheduleAt(bgm.nextBeatTime, NOTE_FREQ(rootMidi), beatSec * 0.72, 'triangle', 0.055);
-        } else if (beatInBar === 2) {
-          scheduleAt(bgm.nextBeatTime, NOTE_FREQ(rootMidi + 7), beatSec * 0.72, 'triangle', 0.048);
-        } else {
-          scheduleAt(bgm.nextBeatTime, NOTE_FREQ(c1), beatSec * 0.35, 'triangle', 0.025);
-          scheduleAt(bgm.nextBeatTime, NOTE_FREQ(c2), beatSec * 0.35, 'triangle', 0.022);
-        }
-      }
-
-      bgm.nextBeatTime += beatSec;
-      bgm.beatIdx = (bgm.beatIdx + 1) % (chords.length * 4);
-    }
+    } catch (_e) {}
   }
 
   function startSynthBgm(track, switching) {
@@ -542,48 +563,50 @@
     towerPlant() {
       const c = ensureCtx();
       if (!c || !masterOut) return;
-      const now = c.currentTime;
+      try {
+        const now = c.currentTime;
 
-      // Deep sub-bass ground slam thud ("咚！")
-      tone(125, 28, 0.42, 'triangle', 0.2, 0);
-      tone(82, 24, 0.55, 'sawtooth', 0.11, 0.02);
-      tone(64, 22, 0.72, 'sine', 0.18, 0.05);
+        // Deep sub-bass ground slam thud ("咚！")
+        tone(125, 28, 0.42, 'triangle', 0.2, 0);
+        tone(82, 24, 0.55, 'sawtooth', 0.11, 0.02);
+        tone(64, 22, 0.72, 'sine', 0.18, 0.05);
 
-      // Cached filtered brown-noise earthquake rumble ("轰隆隆隆……")
-      const dur = 1.05;
-      if (!towerNoiseBuf) {
-        const bufSize = Math.floor(c.sampleRate * dur);
-        const buffer = c.createBuffer(1, bufSize, c.sampleRate);
-        const data = buffer.getChannelData(0);
-        let last = 0;
-        for (let i = 0; i < bufSize; i++) {
-          const white = Math.random() * 2 - 1;
-          last = (last + 0.06 * white) / 1.06;
-          data[i] = Math.max(-1, Math.min(1, last * 4.0));
+        // Cached filtered brown-noise earthquake rumble ("轰隆隆隆……")
+        const dur = 1.05;
+        if (!towerNoiseBuf) {
+          const bufSize = Math.floor(c.sampleRate * dur);
+          const buffer = c.createBuffer(1, bufSize, c.sampleRate);
+          const data = buffer.getChannelData(0);
+          let last = 0;
+          for (let i = 0; i < bufSize; i++) {
+            const white = Math.random() * 2 - 1;
+            last = (last + 0.06 * white) / 1.06;
+            data[i] = Math.max(-1, Math.min(1, last * 4.0));
+          }
+          towerNoiseBuf = buffer;
         }
-        towerNoiseBuf = buffer;
-      }
 
-      const noise = c.createBufferSource();
-      noise.buffer = towerNoiseBuf;
+        const noise = c.createBufferSource();
+        noise.buffer = towerNoiseBuf;
 
-      const filter = c.createBiquadFilter();
-      filter.type = 'lowpass';
-      filter.frequency.setValueAtTime(340, now);
-      filter.frequency.exponentialRampToValueAtTime(110, now + 0.55);
-      filter.frequency.exponentialRampToValueAtTime(65, now + dur);
+        const filter = c.createBiquadFilter();
+        filter.type = 'lowpass';
+        filter.frequency.setValueAtTime(340, now);
+        filter.frequency.exponentialRampToValueAtTime(110, now + 0.55);
+        filter.frequency.exponentialRampToValueAtTime(65, now + dur);
 
-      const gain = c.createGain();
-      gain.gain.setValueAtTime(0.001, now);
-      gain.gain.linearRampToValueAtTime(0.32, now + 0.035);
-      gain.gain.setValueAtTime(0.24, now + 0.22);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+        const gain = c.createGain();
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.linearRampToValueAtTime(0.32, now + 0.035);
+        gain.gain.setValueAtTime(0.24, now + 0.22);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
 
-      noise.connect(filter);
-      filter.connect(gain);
-      gain.connect(masterOut);
-      noise.start(now);
-      noise.stop(now + dur + 0.02);
+        noise.connect(filter);
+        filter.connect(gain);
+        gain.connect(masterOut);
+        noise.start(now);
+        noise.stop(now + dur + 0.02);
+      } catch (_e) {}
     },
 
     victory() {
@@ -611,7 +634,7 @@
       } else if (pausedByVisibility) {
         pausedByVisibility = false;
         if (bgm.playing && !muted) {
-          if (ctx && ctx.state === 'suspended') {
+          if (ctx && (ctx.state === 'suspended' || ctx.state === 'interrupted')) {
             ctx.resume().catch(() => {});
           }
           SoundFX.startBgm(bgm.track, { onEnded: onBgmEnded, restart: false });
