@@ -1086,6 +1086,7 @@
     state.mode = 'INTRO_LAUNCH';
     state.phaseTime = 0;
     state.scriptFlags.launchDmFired = false;
+    btnSkip.classList.add('hidden');
     global.SoundFX.setBgmTempo(1.0);
     global.SoundFX.startBgm('susanna');
     global.SoundFX.capeWhoosh();
@@ -2679,14 +2680,23 @@
     }
   }
 
+  let lastUltPctText = '';
+  let lastUltReady = null;
   function syncActionUI() {
     const p = state.player;
     if (!p) return;
     const pct = Math.floor(p.ultCharge);
-    ultPctEl.textContent = pct + '%';
+    const pctText = pct + '%';
+    if (pctText !== lastUltPctText) {
+      lastUltPctText = pctText;
+      ultPctEl.textContent = pctText;
+    }
     const ready = pct >= 100 && !state.cannon;
-    btnUlt.disabled = !ready;
-    btnUlt.classList.toggle('ready', ready);
+    if (ready !== lastUltReady) {
+      lastUltReady = ready;
+      btnUlt.disabled = !ready;
+      btnUlt.classList.toggle('ready', ready);
+    }
   }
 
   // --- Rendering ---
@@ -4033,7 +4043,7 @@
       S.drawLabel(ctx, '外星巡逻母舰 (击破掉火力核心)', W / 2, 79, '#ffffff', 11);
     }
 
-    // Main Boss multi-bar HP bar (one full bar per phase; bottom ascent progress bar removed)
+    // Main Boss HP bar (single active bar shown; do not spoil remaining phase bars)
     if (state.mode === 'BOSS' && state.boss) {
       const b = state.boss;
       const pct = Math.max(0, Math.min(1, b.hp / b.maxHp));
@@ -4042,24 +4052,13 @@
       ctx.roundRect(16, 68, W - 32, 24, 8);
       ctx.fill();
 
-      // Underlying next-phase bar preview (arcade multi-bar feel!)
-      if (b.phase < 3) {
-        ctx.fillStyle = b.phase === 1 ? 'rgba(199, 125, 255, 0.35)' : 'rgba(255, 59, 92, 0.35)';
-        ctx.beginPath();
-        ctx.roundRect(20, 72, W - 40, 16, 6);
-        ctx.fill();
-      }
-
-      // Active phase bar
       ctx.fillStyle = b.stunTimer > 0 ? '#ffd166' : b.phase === 3 ? '#ff3b5c' : b.phase === 2 ? '#c77dff' : '#ff7b47';
       ctx.beginPath();
       ctx.roundRect(20, 72, (W - 40) * pct, 16, 6);
       ctx.fill();
 
-      const barsLeft = 4 - b.phase; // 3, 2, 1
-      const pips = '●'.repeat(barsLeft) + '○'.repeat(3 - barsLeft);
       const statusSuffix = b.stunTimer > 0 ? ' · 破防眩晕!' : b.vulnerableTimer > 0 ? ' · 易伤!' : '';
-      S.drawLabel(ctx, `星际东方明珠 P${b.phase}/3 [${pips}]${statusSuffix}`, W / 2, 80, '#ffffff', 11);
+      S.drawLabel(ctx, `星际东方明珠${statusSuffix}`, W / 2, 80, '#ffffff', 11);
     }
 
     // Support Banner
@@ -4152,11 +4151,25 @@
       return;
     }
     if (state.mode === 'INTRO_LAUNCH') {
-      finishIntro();
+      // Alien abduction cutscene cannot be skipped
       return;
     }
-    // Ignore secondary fingers so multi-touch never steals or drops primary drag
-    if (pointer.active && pointer.id !== e.pointerId) return;
+    // Secondary finger during active drag: allow tapping near Ult button without stealing primary drag!
+    if (pointer.active && pointer.id !== e.pointerId) {
+      if (!btnUlt.disabled && !actionPads.classList.contains('hidden')) {
+        const rect = btnUlt.getBoundingClientRect();
+        const pad = 18;
+        if (
+          e.clientX >= rect.left - pad &&
+          e.clientX <= rect.right + pad &&
+          e.clientY >= rect.top - pad &&
+          e.clientY <= rect.bottom + pad
+        ) {
+          triggerUlt();
+        }
+      }
+      return;
+    }
     const pos = getCanvasPos(e.clientX, e.clientY);
     pointer.active = true;
     pointer.id = e.pointerId;
@@ -4190,8 +4203,26 @@
   canvas.addEventListener('pointerup', releasePointer);
   canvas.addEventListener('pointercancel', releasePointer);
 
-  // Prevent iOS Safari / WeChat rubber-band pull-down scrolling on stage
+  // Multi-touch safety + prevent iOS Safari / WeChat rubber-band pull-down scrolling on stage
   if (stageWrap) {
+    stageWrap.addEventListener('touchstart', (e) => {
+      if (btnUlt.disabled || actionPads.classList.contains('hidden')) return;
+      const rect = btnUlt.getBoundingClientRect();
+      const pad = 18;
+      for (let i = 0; i < e.changedTouches.length; i++) {
+        const t = e.changedTouches[i];
+        if (
+          t.clientX >= rect.left - pad &&
+          t.clientX <= rect.right + pad &&
+          t.clientY >= rect.top - pad &&
+          t.clientY <= rect.bottom + pad
+        ) {
+          global.SoundFX.unlock();
+          triggerUlt();
+          break;
+        }
+      }
+    }, { passive: true });
     stageWrap.addEventListener('touchmove', (e) => {
       e.preventDefault();
     }, { passive: false });
@@ -4210,7 +4241,6 @@
         advanceComicPanel();
       } else if (state.mode === 'INTRO_LAUNCH') {
         e.preventDefault();
-        finishIntro();
       } else if (state.mode === 'ASCENT' || state.mode === 'BOSS') {
         e.preventDefault();
         triggerSwing(true);
@@ -4220,7 +4250,6 @@
     } else if (e.code === 'Enter') {
       if (state.mode === 'TITLE') startPlay();
       else if (state.mode === 'INTRO') advanceComicPanel();
-      else if (state.mode === 'INTRO_LAUNCH') finishIntro();
     }
   });
 
@@ -4234,11 +4263,24 @@
     global.SoundFX.unlock();
     if (state.mode === 'INTRO') {
       advanceComicPanel();
-    } else if (state.mode === 'INTRO_LAUNCH') {
-      finishIntro();
     }
   });
-  btnUlt.addEventListener('click', triggerUlt);
+
+  // Multi-touch friendly Ult trigger: fires immediately on second-finger touchstart / pointerdown
+  // even while the other hand is holding & dragging on canvas!
+  function handleUltPress(e) {
+    e.stopPropagation();
+    if (e.cancelable) e.preventDefault();
+    global.SoundFX.unlock();
+    triggerUlt();
+  }
+  btnUlt.addEventListener('touchstart', handleUltPress, { passive: false });
+  btnUlt.addEventListener('pointerdown', handleUltPress);
+  btnUlt.addEventListener('click', (e) => {
+    e.stopPropagation();
+    global.SoundFX.unlock();
+    triggerUlt();
+  });
 
   btnMute.addEventListener('click', () => {
     const next = !global.SoundFX.isMuted();

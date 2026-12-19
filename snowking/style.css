@@ -149,6 +149,7 @@ html, body {
   flex-direction: column;
   gap: 10px;
   align-items: flex-end;
+  touch-action: none;
 }
 
 .action-btn {
@@ -163,8 +164,13 @@ html, body {
   align-items: center;
   justify-content: center;
   cursor: pointer;
+  touch-action: none;
   box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
   transition: transform 0.1s, opacity 0.2s, box-shadow 0.2s;
+}
+
+.action-btn > * {
+  pointer-events: none;
 }
 
 .action-btn:active:not(:disabled) {
