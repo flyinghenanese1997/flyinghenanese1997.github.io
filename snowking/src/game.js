@@ -601,8 +601,10 @@
       targetY: 170,
       w: 164,
       h: 270,
-      hp: 1150,
-      maxHp: 1150,
+      // 3 independent phase HP bars (excess ult/burst damage overflows cleanly at each phase break!)
+      phaseHps: [400, 420, 420],
+      hp: 400,
+      maxHp: 400,
       phase: 1,
       moveDir: 1,
       phaseInvuln: 0,
@@ -737,10 +739,19 @@
     global.SoundFX.cannonCharge();
   }
 
+  function damageBoss(amount) {
+    const b = state.boss;
+    if (!b || b.phaseInvuln > 0 || b.hp <= 0) return false;
+    // Clamp strictly to current phase bar so excess ult/burst damage overflows cleanly
+    b.hp = Math.max(0, b.hp - amount);
+    b.flash = Math.max(b.flash, 0.08);
+    return true;
+  }
+
   function triggerFlyingKiss() {
     const isRepeat = (state.propCounts['kiss'] || 0) >= 1;
     state.kissEvent = {
-      phase: 'sweep', // 'sweep' (0..1.6s) -> 'kiss' (1.6..2.85s) -> 'exit' (2.85..3.45s)
+      phase: 'orbit', // 'orbit' (0..1.75s) -> 'clamp' (1.75..2.15s) -> 'kiss' (2.15..3.30s) -> 'exit' (3.30..3.85s)
       timer: 0,
       kissed: false,
       targetX: state.boss ? state.boss.x : state.miniBoss ? state.miniBoss.x : W * 0.5,
@@ -764,7 +775,7 @@
     if (!ke) return;
     ke.timer += dt;
 
-    // Track Boss / Mini-Boss center so the two giant statues clamp right around Oriental Pearl!
+    // Track Boss / Mini-Boss center so the two giant statues orbit & clamp right around Oriental Pearl!
     if (state.boss) {
       ke.targetX += (state.boss.x - ke.targetX) * Math.min(1, dt * 8);
       ke.targetY += (state.boss.y - ke.targetY) * Math.min(1, dt * 8);
@@ -773,25 +784,30 @@
       ke.targetY += (state.miniBoss.y - ke.targetY) * Math.min(1, dt * 8);
     }
 
-    if (ke.timer < 1.6) {
-      ke.phase = 'sweep';
-      const prog = ke.timer / 1.6;
-      const ease = 1 - Math.pow(1 - prog, 2);
-      const leftEdge = ease * (ke.targetX - 38);
-      const rightEdge = W - ease * (W - (ke.targetX + 38));
+    if (ke.timer < 1.75) {
+      ke.phase = 'orbit';
+      const u = ke.timer / 1.75;
+      const ease = u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
+      const theta = ease * Math.PI * 2;
+      const rx = Math.min(142, W * 0.34);
+      const fx = ke.targetX + Math.cos(Math.PI - theta) * rx;
+      const px = ke.targetX + Math.cos(-theta) * rx;
 
-      // Both giant sweeping arms clear normal enemy bullets along both flanks
+      // Sweeping orbital arms clear normal enemy bullets across their path
       for (let i = state.enemyBullets.length - 1; i >= 0; i--) {
         const eb = state.enemyBullets[i];
-        if (!eb.reflectable && (eb.x <= leftEdge + 46 || eb.x >= rightEdge - 46)) {
+        if (
+          !eb.reflectable &&
+          (Math.hypot(eb.x - fx, eb.y - ke.targetY) < 92 || Math.hypot(eb.x - px, eb.y - ke.targetY) < 92)
+        ) {
           state.enemyBullets.splice(i, 1);
           spawnParticles(eb.x, eb.y, '#ff8fab', 3, 110);
         }
       }
 
-      // Herd all minions forcefully toward the center clamp line!
+      // Herd all minions forcefully toward the center clamp zone!
       for (const e of state.enemies) {
-        const pull = (ke.targetX - e.x) * Math.min(1, dt * 4.5);
+        const pull = (ke.targetX - e.x) * Math.min(1, dt * 4.2);
         e.x += pull;
         e.baseX += pull;
         if (e.y < ke.targetY + 80) {
@@ -799,30 +815,38 @@
         }
       }
 
-      // Romantic sparkle trail from both swinging platforms
-      if (Math.random() < 0.65) {
+      // Romantic sparkle trail along both orbital arcs
+      if (Math.random() < 0.7) {
         pushParticle({
-          x: leftEdge + 24,
-          y: ke.targetY + (Math.random() - 0.5) * 60,
-          vx: 30 + Math.random() * 40,
-          vy: -30 + Math.random() * 60,
+          x: fx + (Math.random() - 0.5) * 20,
+          y: ke.targetY + (Math.random() - 0.5) * 50,
+          vx: (Math.random() - 0.5) * 60,
+          vy: -25 + Math.random() * 50,
           r: 3.5,
           color: '#ff8fab',
           life: 0.35,
           maxLife: 0.35
         });
         pushParticle({
-          x: rightEdge - 24,
-          y: ke.targetY + (Math.random() - 0.5) * 60,
-          vx: -(30 + Math.random() * 40),
-          vy: -30 + Math.random() * 60,
+          x: px + (Math.random() - 0.5) * 20,
+          y: ke.targetY + (Math.random() - 0.5) * 50,
+          vx: (Math.random() - 0.5) * 60,
+          vy: -25 + Math.random() * 50,
           r: 3.5,
           color: '#ffd166',
           life: 0.35,
           maxLife: 0.35
         });
       }
-    } else if (ke.timer < 2.85) {
+    } else if (ke.timer < 2.15) {
+      ke.phase = 'clamp';
+      // Pull any straggler minions tightly into the middle before kiss impact!
+      for (const e of state.enemies) {
+        const pull = (ke.targetX - e.x) * Math.min(1, dt * 8);
+        e.x += pull;
+        e.baseX += pull;
+      }
+    } else if (ke.timer < 3.3) {
       ke.phase = 'kiss';
       if (!ke.kissed) {
         ke.kissed = true;
@@ -852,8 +876,7 @@
         // Boss / Mini-Boss caught in the middle as a third wheel ("电灯泡社死")!
         if (state.boss && state.boss.y >= state.boss.targetY - 25) {
           const b = state.boss;
-          if (b.phaseInvuln <= 0) {
-            b.hp = Math.max(0, b.hp - 125);
+          if (damageBoss(125)) {
             b.flash = 0.25;
             b.stunTimer = Math.max(b.stunTimer, 1.8);
             b.laserState = 'idle';
@@ -883,7 +906,7 @@
           spawnDanmakuWave('dm_kiss_re_', { count: 4, hype: 1, interval: 0.16, accentColor: '#ff8fab', useBag: true });
         }
       }
-    } else if (ke.timer < 3.45) {
+    } else if (ke.timer < 3.85) {
       ke.phase = 'exit';
     } else {
       state.kissEvent = null;
@@ -1609,17 +1632,16 @@
           spawnParticles(state.miniBoss.x + (-45 + Math.random() * 90), state.miniBoss.y + 20, '#ffffff', 3, 170);
         }
       }
-      // Massive Boss DPS (respects phase transition invulnerability and armor-break bonus)
+      // Massive Boss DPS (uses damageBoss; once a phase bar breaks, remaining beam damage overflows cleanly)
       if (
+        !c.bossCapped &&
         state.boss &&
         state.boss.y >= state.boss.targetY - 20 &&
         state.boss.phaseInvuln <= 0 &&
         Math.abs(state.boss.x - beamCx) < beamHalfW + state.boss.w * 0.45
       ) {
         const mult = (state.boss.vulnerableTimer > 0 ? 1.25 : 1.0) * (state.boss.stunTimer > 0 ? 1.35 : 1.0);
-        state.boss.hp -= 72 * mult * dt;
-        state.boss.flash = 0.08;
-        if (Math.random() < 0.45) {
+        if (damageBoss(72 * mult * dt) && Math.random() < 0.45) {
           spawnParticles(
             state.boss.x + (-45 + Math.random() * 90),
             state.boss.y + 40,
@@ -1963,70 +1985,72 @@
       return;
     }
 
-    // Check defeat BEFORE phase transitions -> dramatic 0.58s slow-mo kill beat before victory!
-    if (b.hp <= 0) {
-      b.hp = 0;
-      state.score += Math.round(5000 * state.scoreMult);
-      state.enemyBullets = [];
-      state.enemies = [];
-      state.shake = 18;
-      state.whiteFlash = 0.85;
-      state.bossDeathTimer = 0.58;
-      pushShockwave(b.x, b.y, 260, '#ffd166', 0.55);
-      spawnParticles(b.x, b.y, '#ffd166', 48, 280);
-      global.SoundFX.bossPhase();
-      return;
-    }
-
-    // Phase transitions with clear component destruction & fair bullet-clear protection
-    const ratio = b.hp / b.maxHp;
+    // Phase-bar break check: each phase has its own HP bar; excess damage overflows cleanly!
     const C = global.CopyStore;
-    if (b.phase === 1 && ratio <= 0.66) {
-      b.phase = 2;
-      b.phaseInvuln = 0.9;
-      b.laserState = 'idle';
-      b.laserTimer = 4.2;
-      b.heatPauseTimer = 0;
-      b.p2ParryHits = 0;
-      b.shootCd = 1.0;
-      b.orbCd = 1.8;
-      state.shake = 14;
-      state.whiteFlash = 0.4;
-      clearNormalEnemyBullets(b.x, b.y, Infinity, '#38e8ff', 20);
-      pushShockwave(b.x, b.y + 85, 220, '#38e8ff', 0.48);
-      spawnParticles(b.x, b.y + 85, '#38e8ff', 34, 240);
-      pushFloatText(b.x, b.y + 60, '💥 推进器已拆毁!', '#38e8ff', 16);
-      global.SoundFX.bossPhase();
-      showBanner(C.get('boss_p2_break'), C.get('boss_p2_hint'), 3.2);
-    }
-    if (b.phase === 2 && ratio <= 0.33) {
-      b.phase = 3;
-      b.phaseInvuln = 0.9;
-      b.stunTimer = 0;
-      b.laserState = 'idle';
-      b.laserTimer = 3.2;
-      b.p3Cycle = 0;
-      b.p3SummonCd = 4.5;
-      state.shake = 16;
-      state.whiteFlash = 0.5;
-      clearNormalEnemyBullets(b.x, b.y, Infinity, '#ff3b5c', 20);
-      pushShockwave(b.x, b.y, 240, '#ff3b5c', 0.5);
-      spawnParticles(b.x, b.y, '#ff3b5c', 38, 250);
-      pushFloatText(b.x, b.y - 10, '💥 外星触手已清除!', '#ff8fab', 16);
-      global.SoundFX.setBgmTempo(1.18);
-      global.SoundFX.bossPhase();
-      showBanner(C.get('boss_p3_break'), C.get('boss_p3_ult'), 3.2);
-      if (!b.flsDroppedP3) {
-        b.flsDroppedP3 = true;
-        if (state.pickedTrio === 'fulushou') {
-          activateFulushouTrio();
-        } else {
-          activateLujiazuiTrio();
+    if (b.hp <= 0) {
+      if (b.phase === 1) {
+        b.phase = 2;
+        b.maxHp = b.phaseHps[1];
+        b.hp = b.maxHp;
+        b.phaseInvuln = 1.6;
+        if (state.cannon && state.cannon.state === 'fire') state.cannon.bossCapped = true;
+        b.laserState = 'idle';
+        b.laserTimer = 4.2;
+        b.heatPauseTimer = 0;
+        b.p2ParryHits = 0;
+        b.shootCd = 1.0;
+        b.orbCd = 1.8;
+        state.shake = 14;
+        state.whiteFlash = 0.4;
+        clearNormalEnemyBullets(b.x, b.y, Infinity, '#38e8ff', 20);
+        pushShockwave(b.x, b.y + 85, 220, '#38e8ff', 0.48);
+        spawnParticles(b.x, b.y + 85, '#38e8ff', 34, 240);
+        pushFloatText(b.x, b.y + 60, '💥 推进器已拆毁!', '#38e8ff', 16);
+        global.SoundFX.bossPhase();
+        showBanner(C.get('boss_p2_break'), C.get('boss_p2_hint'), 3.2);
+      } else if (b.phase === 2) {
+        b.phase = 3;
+        b.maxHp = b.phaseHps[2];
+        b.hp = b.maxHp;
+        b.phaseInvuln = 1.6;
+        if (state.cannon && state.cannon.state === 'fire') state.cannon.bossCapped = true;
+        b.stunTimer = 0;
+        b.laserState = 'idle';
+        b.laserTimer = 3.2;
+        b.p3Cycle = 0;
+        b.p3SummonCd = 4.5;
+        state.shake = 16;
+        state.whiteFlash = 0.5;
+        clearNormalEnemyBullets(b.x, b.y, Infinity, '#ff3b5c', 20);
+        pushShockwave(b.x, b.y, 240, '#ff3b5c', 0.5);
+        spawnParticles(b.x, b.y, '#ff3b5c', 38, 250);
+        pushFloatText(b.x, b.y - 10, '💥 外星触手已清除!', '#ff8fab', 16);
+        global.SoundFX.setBgmTempo(1.18);
+        global.SoundFX.bossPhase();
+        showBanner(C.get('boss_p3_break'), C.get('boss_p3_ult'), 3.2);
+        // No Fulushou in Boss phase (per design); Lujiazui Trio can still reinforce if chosen
+        if (!b.flsDroppedP3) {
+          b.flsDroppedP3 = true;
+          if (state.pickedTrio === 'lujiazui') {
+            activateLujiazuiTrio();
+          }
         }
+        addUltCharge(35);
+        pushFloatText(state.player.x, state.player.y - 46, '广西支援充能 +35%!', '#38e8ff', 14);
+      } else {
+        // Phase 3 bar depleted -> dramatic 0.58s slow-mo kill beat before victory!
+        b.hp = 0;
+        state.score += Math.round(5000 * state.scoreMult);
+        state.enemyBullets = [];
+        state.enemies = [];
+        state.shake = 18;
+        state.whiteFlash = 0.85;
+        state.bossDeathTimer = 0.58;
+        pushShockwave(b.x, b.y, 260, '#ffd166', 0.55);
+        spawnParticles(b.x, b.y, '#ffd166', 48, 280);
+        global.SoundFX.bossPhase();
+        return;
       }
-      // Fair +35% reinforcement charge instead of free instant-skip 100%
-      addUltCharge(35);
-      pushFloatText(state.player.x, state.player.y - 46, '广西支援充能 +35%!', '#38e8ff', 14);
     }
 
     // Horizontal patrol pauses during P1 laser overheat or P2 tentacle stun!
@@ -2145,7 +2169,7 @@
       if (b.orbCd <= 0) {
         b.orbCd = 2.65;
         const baseAng = Math.atan2(state.player.y - b.y, state.player.x - b.x);
-        const count = b.hp / b.maxHp < 0.48 ? 3 : 2;
+        const count = b.hp / b.maxHp < 0.5 ? 3 : 2;
         for (let i = 0; i < count; i++) {
           const spread = (i - (count - 1) / 2) * 0.26;
           const a = baseAng + spread;
@@ -2273,16 +2297,16 @@
           e.y += e.vy * dt;
           if (e.y >= e.targetY) {
             e.aiState = 'aim';
-            e.aiTimer = 1.05;
+            e.aiTimer = 1.3;
             e.aimX = state.player.x;
             global.SoundFX.laserWarn();
           }
         } else if (e.aiState === 'aim') {
           e.aiTimer -= dt;
-          if (e.aiTimer > 0.25) e.aimX = state.player.x;
+          if (e.aiTimer > 0.35) e.aimX = state.player.x;
           if (e.aiTimer <= 0) {
             e.aiState = 'fire';
-            e.aiTimer = 0.42;
+            e.aiTimer = 0.4;
             global.SoundFX.laserFire();
           }
         } else if (e.aiState === 'fire') {
@@ -2298,12 +2322,20 @@
           if (e.aiTimer <= 0) {
             e.shotsLeft--;
             if (e.shotsLeft > 0) {
-              e.aiState = 'aim';
-              e.aiTimer = 1.5;
-              global.SoundFX.laserWarn();
+              // Generous 2.6s recovery cooldown before aiming a second beam!
+              e.aiState = 'cooldown';
+              e.aiTimer = 2.6;
             } else {
               e.aiState = 'leave';
             }
+          }
+        } else if (e.aiState === 'cooldown') {
+          e.aiTimer -= dt;
+          if (e.aiTimer <= 0) {
+            e.aiState = 'aim';
+            e.aiTimer = 1.35;
+            e.aimX = state.player.x;
+            global.SoundFX.laserWarn();
           }
         } else {
           e.y -= 130 * dt;
@@ -2580,8 +2612,7 @@
         if (Math.abs(b.x - bs.x) < bs.w * 0.48 + b.r && Math.abs(b.y - bs.y) < bs.h * 0.48 + b.r) {
           if (bs.phaseInvuln <= 0) {
             const mult = (bs.vulnerableTimer > 0 ? 1.25 : 1.0) * (bs.stunTimer > 0 ? 1.35 : 1.0);
-            bs.hp -= b.damage * mult;
-            bs.flash = 0.08;
+            damageBoss(b.damage * mult);
             if (b.kind === 'opener') {
               bs.vulnerableTimer = 4.5;
               pushFloatText(bs.x, bs.y - 36, '开瓶破防 +25%!', '#72efdd', 15);
@@ -3560,113 +3591,181 @@
         }
       }
 
-      // Chongqing "Flying Kiss" full-screen two-arm clamp sequence (Fairy left + Prince right!)
+      // Chongqing "Flying Kiss" 2.5D perspective orbital crossover -> return to sides -> mouth-to-mouth kiss!
       if (state.kissEvent) {
         const ke = state.kissEvent;
         const tx = ke.targetX;
         const ty = ke.targetY;
-        let prog = 0;
-        let alpha = 1;
-        if (ke.phase === 'sweep') {
-          const r = Math.min(1, ke.timer / 1.6);
-          prog = 1 - Math.pow(1 - r, 2);
-        } else if (ke.phase === 'kiss') {
-          prog = 1;
-        } else {
-          const r = Math.min(1, (ke.timer - 2.85) / 0.6);
-          prog = 1 - r;
-          alpha = 1 - r;
-        }
-        const sway = ke.phase === 'sweep' ? Math.sin(ke.timer * 10) * 0.12 : 0;
-        const gap = ke.phase === 'kiss' ? 32 : 46;
-        const leftX = -76 + prog * (tx - gap + 76);
-        const rightX = W + 76 - prog * (W + 76 - (tx + gap));
         const armY = ty + 30;
+        const rx = Math.min(142, W * 0.34);
+
+        let fX, fY, fScale, fDepth, fRot;
+        let pX, pY, pScale, pDepth, pRot;
+        let alpha = 1;
+
+        if (ke.phase === 'orbit') {
+          const u = Math.min(1, ke.timer / 1.75);
+          // Smooth 360° crossover: Left->Front->Right->Back->Left (Fairy) & Right->Back->Left->Front->Right (Prince)
+          const ease = u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
+          const theta = ease * Math.PI * 2;
+          const entryPop = Math.min(1, ke.timer / 0.25);
+
+          const angF = Math.PI - theta;
+          const angP = -theta;
+          fDepth = Math.sin(angF); // +1 = front (closer/bigger), -1 = back (farther/smaller)
+          pDepth = Math.sin(angP);
+
+          fX = tx + Math.cos(angF) * rx;
+          pX = tx + Math.cos(angP) * rx;
+          fY = armY + fDepth * 28;
+          pY = armY + pDepth * 28;
+          fScale = (0.98 + fDepth * 0.28) * (0.65 + 0.35 * entryPop);
+          pScale = (0.98 + pDepth * 0.28) * (0.65 + 0.35 * entryPop);
+          fRot = -Math.cos(angF) * 0.18;
+          pRot = -Math.cos(angP) * 0.18;
+        } else if (ke.phase === 'clamp') {
+          const u = Math.min(1, (ke.timer - 1.75) / 0.4);
+          const ease = 1 - Math.pow(1 - u, 2);
+          const dist = rx - ease * (rx - 32);
+          fX = tx - dist;
+          pX = tx + dist;
+          fY = armY;
+          pY = armY;
+          fDepth = 0.2;
+          pDepth = 0.2;
+          fScale = 1.0 + ease * 0.08;
+          pScale = 1.0 + ease * 0.08;
+          fRot = 0.16 - ease * 0.06;
+          pRot = -0.16 + ease * 0.06;
+        } else if (ke.phase === 'kiss') {
+          fX = tx - 30;
+          pX = tx + 30;
+          fY = armY;
+          pY = armY;
+          fDepth = 0.25;
+          pDepth = 0.25;
+          fScale = 1.08;
+          pScale = 1.08;
+          fRot = 0.1;
+          pRot = -0.1;
+        } else {
+          const u = Math.min(1, (ke.timer - 3.3) / 0.55);
+          const dist = 30 + u * 210;
+          fX = tx - dist;
+          pX = tx + dist;
+          fY = armY + u * 18;
+          pY = armY + u * 18;
+          fDepth = 0;
+          pDepth = 0;
+          fScale = 1.08 - u * 0.25;
+          pScale = 1.08 - u * 0.25;
+          fRot = 0.15;
+          pRot = -0.15;
+          alpha = Math.max(0, 1 - u);
+        }
 
         ctx.save();
         ctx.globalAlpha = alpha;
 
-        // Soft pink romantic spotlight behind clamp zone
-        const spot = ctx.createRadialGradient(tx, ty, 12, tx, ty, 175);
-        spot.addColorStop(0, 'rgba(255, 143, 171, 0.36)');
+        // Soft pink romantic orbital glow + subtle perspective ring during rotation
+        const spot = ctx.createRadialGradient(tx, ty, 12, tx, ty, 178);
+        spot.addColorStop(0, 'rgba(255, 143, 171, 0.34)');
         spot.addColorStop(1, 'rgba(255, 143, 171, 0)');
         ctx.fillStyle = spot;
         ctx.fillRect(0, 0, W, H);
 
-        // Left Giant Arm: Fairy Statue (仙女)
-        ctx.save();
-        ctx.translate(leftX, armY);
-        ctx.rotate(0.22 - prog * 0.14 + sway);
-        if (S.hasImage('prop_kiss_left')) {
-          S.drawSprite(ctx, 'prop_kiss_left', -56, -135, 112, 180, { time: state.time });
-        } else {
-          // Flowing fairy pedestal & arm
-          ctx.fillStyle = '#00b4d8';
-          ctx.strokeStyle = '#ffd166';
-          ctx.lineWidth = 3;
+        if (ke.phase === 'orbit') {
+          ctx.save();
+          ctx.strokeStyle = 'rgba(255, 143, 171, 0.35)';
+          ctx.lineWidth = 2;
+          ctx.setLineDash([8, 6]);
           ctx.beginPath();
-          ctx.roundRect(-42, -96, 56, 138, 16);
-          ctx.fill();
+          ctx.ellipse(tx, armY - 40, rx, 30, 0, 0, Math.PI * 2);
           ctx.stroke();
-          // Fairy head facing right
-          ctx.fillStyle = '#ffe5d9';
-          ctx.beginPath();
-          ctx.arc(-8, -112, 22, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.stroke();
-          // Hair bun + pink ribbon
-          ctx.fillStyle = '#2b2d42';
-          ctx.beginPath();
-          ctx.arc(-22, -124, 12, 0, Math.PI * 2);
-          ctx.fill();
-          // Rotating sky-cabin dish held aloft
-          ctx.fillStyle = '#ff8fab';
-          ctx.beginPath();
-          ctx.ellipse(22, -74, 24, 9, 0, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.stroke();
-          S.drawLabel(ctx, '仙女', -14, -24, '#ffffff', 13);
+          ctx.restore();
         }
-        ctx.restore();
 
-        // Right Giant Arm: Prince Statue (王子)
-        ctx.save();
-        ctx.translate(rightX, armY);
-        ctx.rotate(-0.22 + prog * 0.14 - sway);
-        if (S.hasImage('prop_kiss_right')) {
-          S.drawSprite(ctx, 'prop_kiss_right', -56, -135, 112, 180, { time: state.time });
-        } else {
-          // Crimson-gold prince robe & arm
-          ctx.fillStyle = '#e63946';
-          ctx.strokeStyle = '#ffd166';
-          ctx.lineWidth = 3;
-          ctx.beginPath();
-          ctx.roundRect(-14, -96, 56, 138, 16);
-          ctx.fill();
-          ctx.stroke();
-          // Prince head facing left
-          ctx.fillStyle = '#ffe5d9';
-          ctx.beginPath();
-          ctx.arc(8, -112, 22, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.stroke();
-          // Gold crown
-          ctx.fillStyle = '#ffd166';
-          ctx.beginPath();
-          ctx.moveTo(-4, -130);
-          ctx.lineTo(8, -144);
-          ctx.lineTo(20, -130);
-          ctx.closePath();
-          ctx.fill();
-          // Rotating sky-cabin dish held aloft
-          ctx.fillStyle = '#ffd166';
-          ctx.beginPath();
-          ctx.ellipse(-22, -74, 24, 9, 0, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.stroke();
-          S.drawLabel(ctx, '王子', 14, -24, '#fff7d6', 13);
-        }
-        ctx.restore();
+        const drawFairy = (xPos, yPos, sc, rot, depth) => {
+          ctx.save();
+          ctx.translate(xPos, yPos);
+          ctx.scale(sc, sc);
+          ctx.rotate(rot);
+          if (depth < -0.15) ctx.globalAlpha *= 0.78;
+          if (S.hasImage('prop_kiss_left')) {
+            S.drawSprite(ctx, 'prop_kiss_left', -56, -135, 112, 180, { time: state.time });
+          } else {
+            ctx.fillStyle = '#00b4d8';
+            ctx.strokeStyle = '#ffd166';
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.roundRect(-42, -96, 56, 138, 16);
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = '#ffe5d9';
+            ctx.beginPath();
+            ctx.arc(-8, -112, 22, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = '#2b2d42';
+            ctx.beginPath();
+            ctx.arc(-22, -124, 12, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = '#ff8fab';
+            ctx.beginPath();
+            ctx.ellipse(22, -74, 24, 9, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            S.drawLabel(ctx, '仙女', -14, -24, '#ffffff', 13);
+          }
+          ctx.restore();
+        };
+
+        const drawPrince = (xPos, yPos, sc, rot, depth) => {
+          ctx.save();
+          ctx.translate(xPos, yPos);
+          ctx.scale(sc, sc);
+          ctx.rotate(rot);
+          if (depth < -0.15) ctx.globalAlpha *= 0.78;
+          if (S.hasImage('prop_kiss_right')) {
+            S.drawSprite(ctx, 'prop_kiss_right', -56, -135, 112, 180, { time: state.time });
+          } else {
+            ctx.fillStyle = '#e63946';
+            ctx.strokeStyle = '#ffd166';
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.roundRect(-14, -96, 56, 138, 16);
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = '#ffe5d9';
+            ctx.beginPath();
+            ctx.arc(8, -112, 22, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = '#ffd166';
+            ctx.beginPath();
+            ctx.moveTo(-4, -130);
+            ctx.lineTo(8, -144);
+            ctx.lineTo(20, -130);
+            ctx.closePath();
+            ctx.fill();
+            ctx.fillStyle = '#ffd166';
+            ctx.beginPath();
+            ctx.ellipse(-22, -74, 24, 9, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            S.drawLabel(ctx, '王子', 14, -24, '#fff7d6', 13);
+          }
+          ctx.restore();
+        };
+
+        // Z-order sort by depth so the closer/larger statue ALWAYS renders in front of the farther/smaller one!
+        const actors = [
+          { depth: fDepth, draw: () => drawFairy(fX, fY, fScale, fRot, fDepth) },
+          { depth: pDepth, draw: () => drawPrince(pX, pY, pScale, pRot, pDepth) }
+        ];
+        actors.sort((a, b) => a.depth - b.depth);
+        actors[0].draw();
+        actors[1].draw();
 
         // Giant glowing "💋 啵——！" heart burst right between them during kiss phase!
         if (ke.phase === 'kiss') {
@@ -3934,48 +4033,33 @@
       S.drawLabel(ctx, '外星巡逻母舰 (击破掉火力核心)', W / 2, 79, '#ffffff', 11);
     }
 
-    // Ascent progress bar with milestone ticks OR Main Boss HP bar
-    if (state.mode === 'ASCENT') {
-      const pct = Math.min(1, state.ascentTime / state.ascentDuration);
-      const barX = 14;
-      const barW = W - 28;
-      const barY = H - 20;
-      ctx.fillStyle = 'rgba(255,255,255,0.18)';
-      ctx.fillRect(barX, barY, barW, 6);
-      ctx.fillStyle = '#38e8ff';
-      ctx.fillRect(barX, barY, barW * pct, 6);
-
-      // Milestone ticks: Gate1 (21s), MiniBoss (51.5s), Gate2 (56.5s), FlyingKiss (73.2s)
-      const ticks = [
-        { t: 21.0, c: '#ffd166' },
-        { t: 51.5, c: '#ff4d6d' },
-        { t: 56.5, c: '#72efdd' },
-        { t: 73.2, c: '#ff8fab' }
-      ];
-      for (const tk of ticks) {
-        const tx = barX + (tk.t / state.ascentDuration) * barW;
-        ctx.fillStyle = state.ascentTime >= tk.t ? '#ffffff' : tk.c;
-        ctx.beginPath();
-        ctx.arc(tx, barY + 3, 3.8, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    } else if (state.mode === 'BOSS' && state.boss) {
+    // Main Boss multi-bar HP bar (one full bar per phase; bottom ascent progress bar removed)
+    if (state.mode === 'BOSS' && state.boss) {
       const b = state.boss;
-      const pct = Math.max(0, b.hp / b.maxHp);
-      ctx.fillStyle = 'rgba(10, 15, 34, 0.82)';
+      const pct = Math.max(0, Math.min(1, b.hp / b.maxHp));
+      ctx.fillStyle = 'rgba(10, 15, 34, 0.84)';
       ctx.beginPath();
       ctx.roundRect(16, 68, W - 32, 24, 8);
       ctx.fill();
+
+      // Underlying next-phase bar preview (arcade multi-bar feel!)
+      if (b.phase < 3) {
+        ctx.fillStyle = b.phase === 1 ? 'rgba(199, 125, 255, 0.35)' : 'rgba(255, 59, 92, 0.35)';
+        ctx.beginPath();
+        ctx.roundRect(20, 72, W - 40, 16, 6);
+        ctx.fill();
+      }
+
+      // Active phase bar
       ctx.fillStyle = b.stunTimer > 0 ? '#ffd166' : b.phase === 3 ? '#ff3b5c' : b.phase === 2 ? '#c77dff' : '#ff7b47';
       ctx.beginPath();
       ctx.roundRect(20, 72, (W - 40) * pct, 16, 6);
       ctx.fill();
-      // Phase threshold ticks at 33% & 66%
-      ctx.fillStyle = 'rgba(10, 15, 34, 0.8)';
-      ctx.fillRect(20 + (W - 40) * 0.33, 72, 2, 16);
-      ctx.fillRect(20 + (W - 40) * 0.66, 72, 2, 16);
+
+      const barsLeft = 4 - b.phase; // 3, 2, 1
+      const pips = '●'.repeat(barsLeft) + '○'.repeat(3 - barsLeft);
       const statusSuffix = b.stunTimer > 0 ? ' · 破防眩晕!' : b.vulnerableTimer > 0 ? ' · 易伤!' : '';
-      S.drawLabel(ctx, `星际东方明珠 P${b.phase}/3${statusSuffix}`, W / 2, 80, '#ffffff', 11);
+      S.drawLabel(ctx, `星际东方明珠 P${b.phase}/3 [${pips}]${statusSuffix}`, W / 2, 80, '#ffffff', 11);
     }
 
     // Support Banner
