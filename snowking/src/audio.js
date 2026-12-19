@@ -422,6 +422,57 @@
       tone(880, 1760, 0.22, 'sine', 0.11, 0.04);
     },
 
+    perfectParry() {
+      tone(1320, 2640, 0.1, 'triangle', 0.16, 0);
+      tone(1760, 3136, 0.16, 'sine', 0.12, 0.03);
+      tone(988, 1976, 0.24, 'triangle', 0.1, 0.06);
+    },
+
+    graze() {
+      if (!throttleSfx('graze', 95)) return;
+      tone(1480, 1920, 0.04, 'sine', 0.032);
+    },
+
+    laserWarn() {
+      if (!throttleSfx('laserWarn', 240)) return;
+      tone(740, 1080, 0.09, 'triangle', 0.065, 0);
+      tone(880, 1320, 0.09, 'triangle', 0.065, 0.11);
+    },
+
+    laserFire() {
+      if (!throttleSfx('laserFire', 180)) return;
+      tone(280, 95, 0.34, 'sawtooth', 0.09, 0);
+      tone(640, 180, 0.28, 'square', 0.05, 0.03);
+    },
+
+    shieldBreak() {
+      tone(920, 260, 0.18, 'sawtooth', 0.09, 0);
+      tone(1320, 440, 0.22, 'triangle', 0.08, 0.04);
+    },
+
+    flyingKiss() {
+      const notes = [587, 740, 880, 1175];
+      notes.forEach((n, i) => tone(n, n * 1.06, 0.1, 'sine', 0.075, i * 0.055));
+      tone(420, 1260, 0.12, 'triangle', 0.09, 0.24);
+    },
+
+    kissPulse() {
+      if (!throttleSfx('kissPulse', 140)) return;
+      tone(520, 1380, 0.11, 'sine', 0.085, 0);
+      tone(880, 1560, 0.12, 'triangle', 0.06, 0.05);
+    },
+
+    minibossAppear() {
+      tone(185, 110, 0.26, 'sawtooth', 0.11, 0);
+      tone(147, 92, 0.32, 'sawtooth', 0.11, 0.22);
+    },
+
+    powerup() {
+      tone(523, 659, 0.09, 'triangle', 0.08, 0);
+      tone(659, 784, 0.09, 'triangle', 0.085, 0.08);
+      tone(784, 1046, 0.16, 'triangle', 0.095, 0.16);
+    },
+
     fulushou() {
       const notes = [523, 587, 659, 784, 880, 1046];
       notes.forEach((n, i) => tone(n, n, 0.11, 'square', 0.045, i * 0.065));

@@ -172,42 +172,99 @@
         const isAlien = id === 'boss_pearl_alien';
         // If real Oriental Pearl cutout is loaded, render alien Boss by augmenting the real tower!
         if (isAlien && hasImage('boss_pearl_clean')) {
-          // Subtle purple alien energy aura behind the tower
-          const pulse = 0.25 + Math.sin(t * 7) * 0.08;
-          ctx.fillStyle = `rgba(181, 23, 158, ${pulse})`;
+          const bPhase = opts.bossPhase || 1;
+          const isStunned = !!opts.stunned;
+          const isVuln = !!opts.vulnerable;
+          // Phase-reactive alien energy aura behind the tower
+          const pulse = 0.22 + Math.sin(t * (bPhase === 3 ? 13 : 7)) * 0.09;
+          ctx.fillStyle = isStunned
+            ? `rgba(255, 209, 102, ${pulse + 0.16})`
+            : bPhase === 3
+              ? `rgba(255, 59, 92, ${pulse + 0.12})`
+              : `rgba(181, 23, 158, ${pulse})`;
           ctx.beginPath();
-          ctx.ellipse(cx, cy + 12, w * 0.42, h * 0.44, 0, 0, Math.PI * 2);
+          ctx.ellipse(cx, cy + 12, w * 0.44, h * 0.46, 0, 0, Math.PI * 2);
           ctx.fill();
 
-          // Thruster flames under the tower legs
-          const flame = 12 + Math.sin(t * 24) * 6;
-          ctx.fillStyle = '#38e8ff';
-          ctx.beginPath();
-          ctx.moveTo(cx - 32, y + h - 8);
-          ctx.lineTo(cx - 18, y + h + flame);
-          ctx.lineTo(cx - 4, y + h - 8);
-          ctx.moveTo(cx + 4, y + h - 8);
-          ctx.lineTo(cx + 18, y + h + flame);
-          ctx.lineTo(cx + 32, y + h - 8);
-          ctx.fill();
+          // P1: Bottom alien thrusters blazing; P2/P3: damaged & smoking sparks
+          if (bPhase === 1) {
+            const flame = 14 + Math.sin(t * 24) * 7;
+            ctx.fillStyle = '#38e8ff';
+            ctx.beginPath();
+            ctx.moveTo(cx - 34, y + h - 10);
+            ctx.lineTo(cx - 18, y + h + flame);
+            ctx.lineTo(cx - 4, y + h - 10);
+            ctx.moveTo(cx + 4, y + h - 10);
+            ctx.lineTo(cx + 18, y + h + flame);
+            ctx.lineTo(cx + 34, y + h - 10);
+            ctx.fill();
+            // Bottom alien shield ring
+            ctx.strokeStyle = 'rgba(56, 232, 255, 0.85)';
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.ellipse(cx, y + h * 0.86, w * 0.34, 11, 0, 0, Math.PI * 2);
+            ctx.stroke();
+          } else {
+            // Broken charred bottom thruster smoke puffs
+            ctx.fillStyle = 'rgba(80, 90, 115, 0.52)';
+            ctx.beginPath();
+            ctx.arc(cx - 18 + Math.sin(t * 9) * 5, y + h - 6, 9, 0, Math.PI * 2);
+            ctx.arc(cx + 18 + Math.cos(t * 8) * 5, y + h - 4, 8, 0, Math.PI * 2);
+            ctx.fill();
+          }
 
           // Real Oriental Pearl photo cutout
           drawImageContain(ctx, images['boss_pearl_clean'], x, y, w, h, 'contain');
 
-          // Glowing alien UFO control dome perched on top spire + animated energy rings
-          ctx.strokeStyle = 'rgba(199, 125, 255, 0.85)';
-          ctx.lineWidth = 2.5;
-          ctx.beginPath();
-          ctx.ellipse(cx, y + h * 0.62, w * 0.36, 10, Math.sin(t * 4) * 0.14, 0, Math.PI * 2);
-          ctx.stroke();
+          // P1 & P2: Mid-sphere alien tentacle turret ring (intensifies in P2, shatters in P3!)
+          if (bPhase <= 2) {
+            const midY = y + h * 0.56;
+            ctx.strokeStyle = isStunned ? '#ffd166' : bPhase === 2 ? '#e0aaff' : 'rgba(199, 125, 255, 0.72)';
+            ctx.lineWidth = bPhase === 2 ? 3.5 : 2.2;
+            ctx.beginPath();
+            ctx.ellipse(cx, midY, w * (bPhase === 2 ? 0.44 : 0.36), 12, Math.sin(t * (bPhase === 2 ? 7 : 4)) * 0.18, 0, Math.PI * 2);
+            ctx.stroke();
+            if (bPhase === 2) {
+              // 4 orbiting tentacle energy pods around mid sphere
+              for (let k = 0; k < 4; k++) {
+                const a = t * (isStunned ? 1.2 : 4.2) + (k * Math.PI) / 2;
+                const px = cx + Math.cos(a) * w * 0.42;
+                const py = midY + Math.sin(a) * 14;
+                ctx.fillStyle = isStunned ? '#ffd166' : '#c77dff';
+                ctx.beginPath();
+                ctx.arc(px, py, 6, 0, Math.PI * 2);
+                ctx.fill();
+              }
+            }
+          }
 
-          ctx.fillStyle = '#38ff8c';
-          ctx.strokeStyle = '#c77dff';
-          ctx.lineWidth = 2;
+          // Top spire UFO control dome (flares crimson-green in P3!)
+          const domeGlow = bPhase === 3 ? '#ff3b5c' : '#c77dff';
+          ctx.fillStyle = bPhase === 3 ? '#ff9f1c' : '#38ff8c';
+          ctx.strokeStyle = domeGlow;
+          ctx.lineWidth = bPhase === 3 ? 3 : 2;
           ctx.beginPath();
-          ctx.ellipse(cx, y + 18, w * 0.2, 9, 0, 0, Math.PI * 2);
+          ctx.ellipse(cx, y + 18, w * (bPhase === 3 ? 0.28 : 0.2), bPhase === 3 ? 12 : 9, 0, 0, Math.PI * 2);
           ctx.fill();
           ctx.stroke();
+          if (bPhase === 3) {
+            ctx.strokeStyle = 'rgba(255, 59, 92, 0.85)';
+            ctx.lineWidth = 2.5;
+            ctx.beginPath();
+            ctx.arc(cx, y + 18, 22 + Math.sin(t * 16) * 5, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+
+          // Armor-break indicator ring (SWFC Bottle Opener / P2 Stun!)
+          if (isVuln || isStunned) {
+            ctx.strokeStyle = isStunned ? '#ffd166' : '#72efdd';
+            ctx.lineWidth = 3;
+            ctx.setLineDash([7, 5]);
+            ctx.beginPath();
+            ctx.ellipse(cx, cy, w * 0.48, h * 0.47, 0, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.setLineDash([]);
+          }
           break;
         }
         // Outer placeholder frame so user sees landmark hitbox clearly
@@ -471,6 +528,194 @@
         ctx.fillStyle = '#0c1226';
         ctx.fillRect(cx - w * 0.24, y + 10, w * 0.48, h * 0.22);
         drawLabel(ctx, '开瓶器', cx, cy + 12, '#ffffff', 11);
+        break;
+      }
+
+      case 'prop_flying_kiss': {
+        // Chongqing Baima Mountain "Flying Kiss" iconic dual rotating statues!
+        // Red prince left + cyan fairy right holding up kissing sky-cabins
+        ctx.fillStyle = 'rgba(255, 107, 157, 0.24)';
+        ctx.strokeStyle = '#ff8fab';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(cx, cy, Math.min(w, h) * 0.48, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Left crimson prince statue
+        ctx.fillStyle = '#e63946';
+        roundRect(ctx, x + w * 0.14, y + h * 0.36, w * 0.24, h * 0.56, 6);
+        ctx.fill();
+        ctx.fillStyle = '#ffd166';
+        ctx.beginPath();
+        ctx.arc(x + w * 0.26, y + h * 0.28, w * 0.09, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Right cyan fairy statue
+        ctx.fillStyle = '#00b4d8';
+        roundRect(ctx, x + w * 0.62, y + h * 0.36, w * 0.24, h * 0.56, 6);
+        ctx.fill();
+        ctx.fillStyle = '#ffd166';
+        ctx.beginPath();
+        ctx.arc(x + w * 0.74, y + h * 0.28, w * 0.09, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Raised touching arms + heart cabin at top center
+        ctx.strokeStyle = '#ffe5ec';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(x + w * 0.32, y + h * 0.46);
+        ctx.lineTo(cx - 4, y + h * 0.22);
+        ctx.moveTo(x + w * 0.68, y + h * 0.46);
+        ctx.lineTo(cx + 4, y + h * 0.22);
+        ctx.stroke();
+
+        // Glowing pink heart at the kiss point
+        ctx.fillStyle = '#ff4d6d';
+        ctx.beginPath();
+        ctx.arc(cx - 5, y + h * 0.19, 6, 0, Math.PI * 2);
+        ctx.arc(cx + 5, y + h * 0.19, 6, 0, Math.PI * 2);
+        ctx.moveTo(cx - 11, y + h * 0.21);
+        ctx.lineTo(cx, y + h * 0.33);
+        ctx.lineTo(cx + 11, y + h * 0.21);
+        ctx.fill();
+
+        drawLabel(ctx, '飞天之吻', cx, y + h - 9, '#ffffff', 10);
+        break;
+      }
+
+      case 'enemy_kamikaze': {
+        // High-speed orange-red dive-bomber saucer
+        ctx.fillStyle = '#ff595e';
+        ctx.strokeStyle = '#ffca3a';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(cx, y + h);
+        ctx.lineTo(x + w, y + h * 0.22);
+        ctx.lineTo(cx, y);
+        ctx.lineTo(x, y + h * 0.22);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(cx, cy - 2, 5, 0, Math.PI * 2);
+        ctx.fill();
+        drawLabel(ctx, '俯冲', cx, cy + 7, '#fff7d6', 9);
+        break;
+      }
+
+      case 'enemy_sniper': {
+        // Long-range laser sniper drone
+        ctx.fillStyle = '#3a0ca3';
+        ctx.strokeStyle = '#4cc9f0';
+        ctx.lineWidth = 2.2;
+        roundRect(ctx, x + 4, y + 4, w - 8, h - 8, 8);
+        ctx.fill();
+        ctx.stroke();
+        // Sniper lens emitter
+        ctx.fillStyle = '#ff3b5c';
+        ctx.beginPath();
+        ctx.arc(cx, y + h - 8, 6 + Math.sin(t * 14) * 1.5, 0, Math.PI * 2);
+        ctx.fill();
+        drawLabel(ctx, '狙击', cx, cy - 2, '#ffffff', 10);
+        break;
+      }
+
+      case 'enemy_shield': {
+        // Heavy armored elite UFO with hexagonal energy shield
+        ctx.fillStyle = '#480ca8';
+        ctx.strokeStyle = '#f72585';
+        ctx.lineWidth = 2.5;
+        roundRect(ctx, x + 4, y + 6, w - 8, h - 12, 12);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#ffd166';
+        ctx.beginPath();
+        ctx.arc(cx, cy, 8, 0, Math.PI * 2);
+        ctx.fill();
+        drawLabel(ctx, '重甲', cx, cy, '#141414', 10);
+        break;
+      }
+
+      case 'enemy_miniboss': {
+        // Mid-stage Alien Patrol Mothership!
+        ctx.fillStyle = 'rgba(114, 9, 183, 0.35)';
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, w * 0.54, h * 0.44, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Twin swept wings
+        ctx.fillStyle = '#3c096c';
+        ctx.strokeStyle = '#ff4d6d';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.moveTo(x, cy + 4);
+        ctx.lineTo(x + w * 0.24, y + 10);
+        ctx.lineTo(x + w * 0.76, y + 10);
+        ctx.lineTo(x + w, cy + 4);
+        ctx.lineTo(x + w * 0.82, y + h - 8);
+        ctx.lineTo(x + w * 0.18, y + h - 8);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // Central UFO bridge dome
+        ctx.fillStyle = '#38ff8c';
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.ellipse(cx, y + h * 0.36, w * 0.22, h * 0.24, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Wing laser pods
+        ctx.fillStyle = '#ff3b5c';
+        ctx.beginPath();
+        ctx.arc(x + w * 0.2, y + h - 12, 7, 0, Math.PI * 2);
+        ctx.arc(x + w * 0.8, y + h - 12, 7, 0, Math.PI * 2);
+        ctx.fill();
+
+        drawLabel(ctx, '外星巡逻母舰', cx, y + h * 0.7, '#ffd166', 12);
+        break;
+      }
+
+      case 'pickup_power': {
+        ctx.fillStyle = '#ff595e';
+        ctx.strokeStyle = '#ffd166';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(cx, cy, Math.min(w, h) * 0.46, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        drawLabel(ctx, '火力+', cx, cy, '#ffffff', 11);
+        break;
+      }
+
+      case 'pickup_charge': {
+        ctx.fillStyle = '#00b4d8';
+        ctx.strokeStyle = '#caf0f8';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(cx, y + 2);
+        ctx.lineTo(x + w - 2, cy);
+        ctx.lineTo(cx, y + h - 2);
+        ctx.lineTo(x + 2, cy);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        drawLabel(ctx, '充能', cx, cy, '#ffffff', 10);
+        break;
+      }
+
+      case 'pickup_heal': {
+        ctx.fillStyle = '#2ec4b6';
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2;
+        roundRect(ctx, x + 3, y + 3, w - 6, h - 6, 8);
+        ctx.fill();
+        ctx.stroke();
+        drawLabel(ctx, '+❤️', cx, cy, '#ffffff', 11);
         break;
       }
 

@@ -71,11 +71,12 @@
   }
 
   // Entity caps to keep mobile Canvas smooth during peak chaos
-  const MAX_PARTICLES = 220;
-  const MAX_ENEMY_BULLETS = 220;
-  const MAX_PLAYER_BULLETS = 200;
+  const MAX_PARTICLES = 240;
+  const MAX_ENEMY_BULLETS = 260;
+  const MAX_PLAYER_BULLETS = 220;
   const MAX_DANMAKU = 28;
   const MAX_DANMAKU_QUEUE = 36;
+  const MAX_FLOAT_TEXTS = 28;
 
   // Game state
   const state = {
@@ -85,21 +86,29 @@
     comicPanel: 1,
     comicPanelAge: 0,
     ascentTime: 0,
-    ascentDuration: 30,
+    ascentDuration: 92, // + ~20s mid-stage mini-boss pause => ~112s ascent + ~80s Boss = ~3m10s pure combat
     score: 0,
     scoreMult: 1,
+    pickedGate1: null, // 'qiuku' | 'coin' | null
     pickedTrio: null, // 'lujiazui' | 'fulushou' | null
     damageTaken: 0, // 0 = 无伤
     endingOverride: null, // debug preview override: 'zhengzhou' | 'shanghai' | null
     homeruns: 0,
+    grazeCount: 0,
+    parryStreak: 0,
+    parryStreakTimer: 0,
     enemiesDefeated: 0,
     hitstop: 0,
     shake: 0,
+    whiteFlash: 0,
+    bossDeathTimer: 0,
     banner: null, // { title, sub, timer, maxTimer }
     bannerQueue: [], // queued banners so newer toasts never overwrite active ones
     danmaku: [], // active right-to-left scrolling comments
     danmakuQueue: [], // staggered pending comments { text, color, size, delay }
     particles: [],
+    floatTexts: [],
+    shockwaves: [],
     confetti: [],
     player: null,
     playerBullets: [],
@@ -107,6 +116,7 @@
     enemies: [],
     pickups: [],
     gates: [],
+    miniBoss: null,
     boss: null,
     cannon: null, // { state: 'charge'|'fire', timer }
     scriptFlags: {},
@@ -122,28 +132,37 @@
     state.ascentTime = 0;
     state.score = 0;
     state.scoreMult = 1;
+    state.pickedGate1 = null;
     state.pickedTrio = null;
     state.damageTaken = 0;
     state.endingOverride = null;
     state.homeruns = 0;
+    state.grazeCount = 0;
+    state.parryStreak = 0;
+    state.parryStreakTimer = 0;
     state.enemiesDefeated = 0;
     state.hitstop = 0;
     state.shake = 0;
+    state.whiteFlash = 0;
+    state.bossDeathTimer = 0;
     state.banner = null;
     state.bannerQueue = [];
     state.danmaku = [];
     state.danmakuQueue = [];
     state.particles = [];
+    state.floatTexts = [];
+    state.shockwaves = [];
     state.confetti = [];
     state.playerBullets = [];
     state.enemyBullets = [];
     state.enemies = [];
     state.pickups = [];
     state.gates = [];
+    state.miniBoss = null;
     state.boss = null;
     state.cannon = null;
     state.scriptFlags = {};
-    state.spawnTimer = 0.6;
+    state.spawnTimer = 0.8;
     state.endCardShown = false;
     clearInputs();
     pointer.targetX = W / 2;
@@ -162,16 +181,24 @@
       hp: 5,
       maxHp: 5,
       shield: 0,
+      maxShield: 2,
       invuln: 0,
       fireLevel: 1,
       fireCd: 0,
       cantonTimer: 0,
       swingAnim: 0,
       swingAutoCd: 0,
+      swingManualCd: 0,
       fulushouTimer: 0,
+      fuBlockCd: 0,
+      luPulseCd: 0,
+      shouHitCd: 0,
       lujiazuiTimer: 0,
       whiskTimer: 0,
       cctvTimer: 0,
+      sonicActive: false,
+      kissTimer: 0,
+      kissPulseCd: 0,
       ultCharge: 0 // 0..100
     };
   }
@@ -332,20 +359,81 @@
     }
   }
 
-  function spawnPickup(type, x = 80 + Math.random() * (W - 160), y = -40) {
-    state.pickups.push({
-      type, // 'canton' | 'cctv'
+  function pushFloatText(x, y, text, color = '#ffd166', size = 14) {
+    if (state.floatTexts.length >= MAX_FLOAT_TEXTS) state.floatTexts.shift();
+    state.floatTexts.push({
+      x: Math.max(36, Math.min(W - 36, x)),
+      y,
+      vy: -56,
+      text,
+      color,
+      size,
+      life: 0.95,
+      maxLife: 0.95
+    });
+  }
+
+  function pushShockwave(x, y, maxR, color = '#38e8ff', duration = 0.42) {
+    state.shockwaves.push({
       x,
       y,
-      w: type === 'canton' ? 36 : 64,
-      h: type === 'canton' ? 86 : 64,
-      vy: 118
+      r: 12,
+      maxR,
+      color,
+      life: duration,
+      maxLife: duration
+    });
+  }
+
+  function addUltCharge(amount) {
+    const p = state.player;
+    if (!p || amount <= 0) return;
+    const mult = state.pickedGate1 === 'coin' ? 1.25 : 1.0;
+    p.ultCharge = Math.min(100, p.ultCharge + amount * mult);
+  }
+
+  function clearNormalEnemyBullets(cx, cy, radius, color = '#ffd166', scoreEach = 25) {
+    let cleared = 0;
+    for (let i = state.enemyBullets.length - 1; i >= 0; i--) {
+      const eb = state.enemyBullets[i];
+      if (eb.reflectable) continue;
+      if (radius === Infinity || Math.hypot(eb.x - cx, eb.y - cy) <= radius) {
+        spawnParticles(eb.x, eb.y, color, 4, 95);
+        state.enemyBullets.splice(i, 1);
+        cleared++;
+      }
+    }
+    if (cleared > 0 && scoreEach > 0) {
+      state.score += Math.round(cleared * scoreEach * state.scoreMult);
+    }
+    return cleared;
+  }
+
+  function spawnPickup(type, x = 80 + Math.random() * (W - 160), y = -40) {
+    const dims = {
+      canton: { w: 36, h: 86, vy: 112 },
+      cctv: { w: 64, h: 64, vy: 112 },
+      kiss: { w: 72, h: 72, vy: 108 },
+      power: { w: 46, h: 46, vy: 92 },
+      charge: { w: 36, h: 36, vy: 105 },
+      heal: { w: 38, h: 38, vy: 98 }
+    };
+    const cfg = dims[type] || { w: 48, h: 48, vy: 112 };
+    state.pickups.push({
+      type, // 'canton' | 'cctv' | 'kiss' | 'power' | 'charge' | 'heal'
+      x: Math.max(46, Math.min(W - 46, x)),
+      y,
+      w: cfg.w,
+      h: cfg.h,
+      vy: cfg.vy
     });
     const C = global.CopyStore;
     if (type === 'canton') {
       showBanner(C.get('banner_canton_title'), C.get('banner_canton_sub'), 2.4);
     } else if (type === 'cctv') {
       showBanner(C.get('banner_cctv_title'), C.get('banner_cctv_sub'), 2.4);
+    } else if (type === 'kiss') {
+      showBanner(C.get('banner_kiss_title'), C.get('banner_kiss_sub'), 2.6);
     }
   }
 
@@ -370,19 +458,17 @@
   function activateFulushouTrio() {
     const p = state.player;
     const C = global.CopyStore;
-    p.fulushouTimer = 11.0;
+    p.fulushouTimer = 11.5;
+    p.fuBlockCd = 0;
+    p.luPulseCd = 2.2;
+    p.shouHitCd = 0;
     p.hp = Math.min(p.maxHp, p.hp + 1);
-    p.shield = Math.min(2, p.shield + 1);
-    let converted = 0;
-    for (let j = state.enemyBullets.length - 1; j >= 0; j--) {
-      if (!state.enemyBullets[j].reflectable) {
-        const eb = state.enemyBullets[j];
-        spawnParticles(eb.x, eb.y, '#ffd166', 4, 90);
-        state.enemyBullets.splice(j, 1);
-        converted++;
-      }
+    p.shield = Math.min(p.maxShield, p.shield + 1);
+    const converted = clearNormalEnemyBullets(p.x, p.y, Infinity, '#ffd166', 50);
+    pushShockwave(p.x, p.y, 230, '#ffd166', 0.45);
+    if (converted > 0) {
+      pushFloatText(p.x, p.y - 54, `禄星变金 +${Math.round(converted * 50 * state.scoreMult)}`, '#ffd166', 14);
     }
-    state.score += Math.round(converted * 50 * state.scoreMult);
     global.SoundFX.fulushou();
     showBanner(C.get('banner_fulushou_title'), C.get('banner_fulushou_sub'), 2.6);
     spawnDanmakuWave('dm_fulushou_', { count: 7, hype: 2, interval: 0.2, accentColor: '#ffd166' });
@@ -394,116 +480,186 @@
     // 1. Jin Mao (Syringe): heal +2 HP + 9s overclocked rapid fire
     p.lujiazuiTimer = 9.0;
     p.hp = Math.min(p.maxHp, p.hp + 2);
-    p.shield = Math.min(2, p.shield + 1);
-    // 2. Shanghai Tower (Egg Whisk): 5s spinning vortex ahead of player
-    p.whiskTimer = 5.0;
+    p.shield = Math.min(p.maxShield, p.shield + 1);
+    // 2. Shanghai Tower (Egg Whisk): 5.5s spinning vortex ahead of player
+    p.whiskTimer = 5.5;
     // 3. SWFC (Bottle Opener): giant piercing armor-break projectile!
-    const targetX = state.boss ? state.boss.x : p.x;
-    const targetY = state.boss ? state.boss.y : 100;
+    const target = state.boss || state.miniBoss;
+    const targetX = target ? target.x : p.x;
+    const targetY = target ? target.y : 100;
     const ang = Math.atan2(targetY - p.y, targetX - p.x);
     state.playerBullets.push({
       x: p.x,
       y: p.y - 36,
-      vx: Math.cos(ang) * 460,
-      vy: Math.sin(ang) * 460,
+      vx: Math.cos(ang) * 470,
+      vy: Math.sin(ang) * 470,
       r: 34,
-      damage: 58,
+      damage: 65,
       kind: 'opener'
     });
+    pushShockwave(p.x, p.y - 36, 150, '#72efdd', 0.36);
     state.shake = 7;
     global.SoundFX.lujiazui();
     showBanner(C.get('banner_lujiazui_title'), C.get('banner_lujiazui_sub'), 2.8);
     spawnDanmakuWave('dm_lujiazui_', { count: 7, hype: 2, interval: 0.19, accentColor: '#72efdd' });
   }
 
+  function spawnMiniBoss() {
+    if (state.miniBoss) return;
+    const C = global.CopyStore;
+    state.miniBoss = {
+      x: W / 2,
+      y: -90,
+      targetY: 132,
+      w: 156,
+      h: 82,
+      hp: 280,
+      maxHp: 280,
+      moveDir: 1,
+      age: 0,
+      shootCd: 1.2,
+      shootFlip: false,
+      orbCd: 3.0,
+      laserState: 'idle', // idle | warn | fire
+      laserTimer: 4.0,
+      laserLocked: false,
+      laserX1: W * 0.32,
+      laserX2: W * 0.68,
+      cantonHelped: false,
+      vulnerableTimer: 0,
+      flash: 0
+    };
+    state.shake = 7;
+    global.SoundFX.minibossAppear();
+    showBanner(C.get('banner_miniboss_title'), C.get('banner_miniboss_sub'), 2.8);
+    spawnDanmakuWave('dm_miniboss_', { count: 6, hype: 1, interval: 0.22, accentColor: '#ff8fab' });
+  }
+
   function enterBossPhase() {
     state.mode = 'BOSS';
     state.phaseTime = 0;
+    state.miniBoss = null;
     state.enemies = [];
     state.gates = [];
+    state.bossDeathTimer = 0;
     state.boss = {
       x: W / 2,
       y: -160,
       targetY: 170,
       w: 164,
       h: 270,
-      hp: 420,
-      maxHp: 420,
+      hp: 1150,
+      maxHp: 1150,
       phase: 1,
       moveDir: 1,
-      shootCd: 1.4,
-      orbCd: 2.2,
+      phaseInvuln: 0,
+      vulnerableTimer: 0,
+      stunTimer: 0,
+      p2ParryHits: 0,
+      heatPauseTimer: 0,
+      shootCd: 1.3,
+      shootFlip: false,
+      spiralAngle: 0,
+      orbCd: 2.6,
       laserState: 'idle', // idle | warn | fire
-      laserTimer: 3.4,
-      laserX: W / 2,
-      cantonDropCd: 2.0,
+      laserTimer: 4.0,
+      laserLocked: false,
+      laserXs: [W / 2],
+      p3Cycle: 0,
+      p3SummonCd: 6.5,
+      cantonDropCd: 2.2,
       flsDroppedP3: false,
       flash: 0
     };
     const C = global.CopyStore;
-    global.SoundFX.setBgmTempo(1.12);
+    global.SoundFX.setBgmTempo(1.1);
     showBanner(C.get('boss_appear'), C.get('boss_p1_say'), 3.2);
     spawnDanmakuWave('dm_boss_', { count: 6, hype: 2, interval: 0.22, accentColor: '#ff8fab' });
   }
 
-  function triggerSwing() {
+  function triggerSwing(isManual = false) {
     const p = state.player;
     if (!p || p.cantonTimer <= 0) return;
+    if (isManual && p.swingManualCd > 0) return;
+
     p.swingAnim = 0.28;
-    p.swingAutoCd = 0.72;
+    p.swingAutoCd = 0.76;
+    if (isManual) p.swingManualCd = 0.28;
     global.SoundFX.swing();
 
-    // Deflect zone in front of snowman
-    const hitR = 112;
+    // Forward upper-arc deflect zone matching the Canton Tower visual sweep
+    const hitR = 118;
     let reflectedAny = false;
+    let perfectAny = false;
 
     for (let i = state.enemyBullets.length - 1; i >= 0; i--) {
       const b = state.enemyBullets[i];
       const dx = b.x - p.x;
-      const dy = b.y - (p.y - 34);
-      if (Math.hypot(dx, dy) <= hitR) {
+      const dy = b.y - (p.y - 28);
+      const dist = Math.hypot(dx, dy);
+      if (dist <= hitR && b.y <= p.y + 26) {
         if (b.reflectable) {
-          // HOMERUN! Send orb flying straight into Boss!
+          // HOMERUN! Manual close-range timing grants a PERFECT PARRY crit!
+          const isPerfect = isManual && dist <= 98;
           state.enemyBullets.splice(i, 1);
-          const targetX = state.boss ? state.boss.x : W / 2;
-          const targetY = state.boss ? state.boss.y : 120;
+          const target = state.boss || state.miniBoss || state.enemies[0] || null;
+          const targetX = target ? target.x : W / 2;
+          const targetY = target ? target.y : 120;
           const angle = Math.atan2(targetY - b.y, targetX - b.x);
           state.playerBullets.push({
             x: b.x,
             y: b.y,
-            vx: Math.cos(angle) * 680,
-            vy: Math.sin(angle) * 680,
-            r: 18,
-            damage: 34,
-            kind: 'homerun'
+            vx: Math.cos(angle) * (isPerfect ? 760 : 690),
+            vy: Math.sin(angle) * (isPerfect ? 760 : 690),
+            r: isPerfect ? 21 : 18,
+            damage: isPerfect ? 52 : 36,
+            kind: isPerfect ? 'perfect_homerun' : 'homerun'
           });
           reflectedAny = true;
+          if (isPerfect) perfectAny = true;
           state.homeruns++;
-          state.score += Math.round(500 * state.scoreMult);
-          p.ultCharge = Math.min(100, p.ultCharge + 18);
-          spawnParticles(b.x, b.y, '#38e8ff', 18, 220);
+          state.parryStreak++;
+          state.parryStreakTimer = 5.0;
+          const bonusPts = isPerfect ? 750 : 500;
+          state.score += Math.round(bonusPts * state.scoreMult);
+          addUltCharge(isPerfect ? 24 : 18);
+          spawnParticles(b.x, b.y, isPerfect ? '#ffd166' : '#38e8ff', isPerfect ? 24 : 18, 240);
+          pushShockwave(b.x, b.y, isPerfect ? 120 : 88, isPerfect ? '#ffd166' : '#38e8ff', 0.3);
+          const streakTag = state.parryStreak >= 2 ? ` ×${state.parryStreak}` : '';
+          pushFloatText(
+            b.x,
+            b.y - 16,
+            isPerfect ? `⚡完美本垒打!${streakTag}` : `本垒打!${streakTag}`,
+            isPerfect ? '#ffd166' : '#38e8ff',
+            isPerfect ? 16 : 14
+          );
         } else {
-          // Clear normal enemy bullets
+          // Clear normal enemy bullets inside the front sweep
           state.enemyBullets.splice(i, 1);
           spawnParticles(b.x, b.y, '#90e0ef', 5, 100);
         }
       }
     }
 
-    // Also bash close enemies
+    // Also bash close enemies in front arc
     for (const e of state.enemies) {
-      if (Math.hypot(e.x - p.x, e.y - (p.y - 30)) <= hitR) {
-        e.hp -= 12;
+      if (Math.hypot(e.x - p.x, e.y - (p.y - 28)) <= hitR && e.y <= p.y + 24) {
+        if (e.shieldHp > 0) {
+          e.shieldHp = 0;
+          pushFloatText(e.x, e.y - 16, '破盾!', '#38e8ff', 13);
+        }
+        e.hp -= 16;
         e.flash = 0.12;
         spawnParticles(e.x, e.y, '#38e8ff', 10, 160);
       }
     }
 
     if (reflectedAny) {
-      state.hitstop = 0.08;
-      state.shake = 10;
-      global.SoundFX.homerun();
-      spawnDanmakuWave('dm_homerun_', { count: 4, hype: 1, interval: 0.16, accentColor: '#38e8ff' });
+      state.hitstop = perfectAny ? 0.1 : 0.075;
+      state.shake = perfectAny ? 13 : 10;
+      if (perfectAny) global.SoundFX.perfectParry();
+      else global.SoundFX.homerun();
+      spawnDanmakuWave('dm_homerun_', { count: 4, hype: 1, interval: 0.16, accentColor: perfectAny ? '#ffd166' : '#38e8ff' });
     }
   }
 
@@ -523,18 +679,21 @@
     state.mode = 'ENDING_WIN';
     state.phaseTime = 0;
     state.hitstop = 0;
+    state.bossDeathTimer = 0;
+    state.whiteFlash = 0;
+    state.miniBoss = null;
     state.enemyBullets = [];
     state.playerBullets = [];
     state.enemies = [];
     state.pickups = [];
     state.gates = [];
     state.particles = [];
+    state.floatTexts = [];
+    state.shockwaves = [];
     state.banner = null;
     state.bannerQueue = [];
     state.danmakuQueue = [];
     state.cannon = null;
-    state.banner = null;
-    state.bannerQueue = [];
     state.endCardShown = false;
     state.scriptFlags.winDmFired = false;
     state.scriptFlags.towerPlanted = false;
@@ -605,19 +764,30 @@
 
   function damagePlayer() {
     const p = state.player;
-    if (!p || p.invuln > 0) return;
+    if (!p || p.invuln > 0 || state.bossDeathTimer > 0) return;
     if (p.shield > 0) {
       p.shield--;
-      p.invuln = 1.0;
-      state.shake = 6;
-      spawnParticles(p.x, p.y, '#ffd166', 14, 150);
+      p.invuln = 1.15;
+      state.shake = 7;
+      spawnParticles(p.x, p.y, '#ffd166', 16, 160);
+      if (state.pickedGate1 === 'qiuku') {
+        // Suzhou Qiuku build passive: shield break unleashes a 175px bullet-clearing shockwave!
+        clearNormalEnemyBullets(p.x, p.y, 175, '#90e0ef', 30);
+        pushShockwave(p.x, p.y, 175, '#90e0ef', 0.4);
+        pushFloatText(p.x, p.y - 40, '大秋裤护盾震波!', '#90e0ef', 14);
+        global.SoundFX.shieldBreak();
+      } else {
+        pushShockwave(p.x, p.y, 85, '#ffd166', 0.3);
+        pushFloatText(p.x, p.y - 36, '护盾格挡!', '#ffd166', 13);
+        global.SoundFX.hit();
+      }
       pushDanmaku('护盾稳稳挡住了一击！', '#ffd166', 16);
-      global.SoundFX.hit();
       return;
     }
     p.hp--;
     state.damageTaken++;
-    p.invuln = 1.25;
+    state.parryStreak = 0;
+    p.invuln = 1.3;
     state.shake = 9;
     spawnParticles(p.x, p.y, '#ffffff', 16, 180);
     spawnDanmakuWave('dm_hit_', { count: 3, interval: 0.18, accentColor: '#ff8fab' });
@@ -702,6 +872,13 @@
     if (state.shake > 0) {
       state.shake = Math.max(0, state.shake - dt * 28);
     }
+    if (state.whiteFlash > 0) {
+      state.whiteFlash = Math.max(0, state.whiteFlash - dt * 2.4);
+    }
+    if (state.parryStreakTimer > 0) {
+      state.parryStreakTimer -= dt;
+      if (state.parryStreakTimer <= 0) state.parryStreak = 0;
+    }
 
     // Background scroll elements (warp speed during CCTV Big Pants rocket boost!)
     const warpMult = state.player && state.player.cctvTimer > 0 && (state.mode === 'ASCENT' || state.mode === 'BOSS') ? 3.2 : 1.0;
@@ -748,6 +925,20 @@
       pt.y += pt.vy * dt;
       pt.life -= dt;
       if (pt.life <= 0) state.particles.splice(i, 1);
+    }
+    for (let i = state.floatTexts.length - 1; i >= 0; i--) {
+      const ft = state.floatTexts[i];
+      ft.y += ft.vy * dt;
+      ft.vy *= Math.exp(-2.8 * dt);
+      ft.life -= dt;
+      if (ft.life <= 0) state.floatTexts.splice(i, 1);
+    }
+    for (let i = state.shockwaves.length - 1; i >= 0; i--) {
+      const sw = state.shockwaves[i];
+      sw.life -= dt;
+      const prog = 1 - Math.max(0, sw.life / sw.maxLife);
+      sw.r = 12 + (sw.maxR - 12) * (1 - Math.pow(1 - prog, 2.2));
+      if (sw.life <= 0) state.shockwaves.splice(i, 1);
     }
 
     if (state.mode === 'INTRO') {
@@ -838,21 +1029,37 @@
 
     if (state.mode !== 'ASCENT' && state.mode !== 'BOSS') return;
 
+    // Dramatic slow-motion explosion beat right before victory cutscene
+    if (state.bossDeathTimer > 0) {
+      state.bossDeathTimer -= dt;
+      if (state.boss && Math.random() < 0.55) {
+        const bx = state.boss.x + (Math.random() - 0.5) * 110;
+        const by = state.boss.y + (Math.random() - 0.5) * 180;
+        spawnParticles(bx, by, Math.random() < 0.5 ? '#ffd166' : '#ff3b5c', 10, 230);
+      }
+      if (state.bossDeathTimer <= 0) {
+        startVictory();
+      }
+      return;
+    }
+
     // Sub-step physics & collisions when frame delta > 20ms to prevent high-speed bullet tunneling
     const subSteps = dt > 0.02 ? 2 : 1;
     const stepDt = dt / subSteps;
     for (let s = 0; s < subSteps; s++) {
       if (state.mode !== 'ASCENT' && state.mode !== 'BOSS') break;
+      if (state.bossDeathTimer > 0) break;
       state.phaseTime += stepDt;
       updatePlayer(stepDt);
       updateCannon(stepDt);
 
       if (state.mode === 'ASCENT') {
         updateAscent(stepDt);
+        if (state.miniBoss) updateMiniBoss(stepDt);
       } else if (state.mode === 'BOSS') {
         updateBoss(stepDt);
       }
-      if (state.mode !== 'ASCENT' && state.mode !== 'BOSS') break;
+      if ((state.mode !== 'ASCENT' && state.mode !== 'BOSS') || state.bossDeathTimer > 0) break;
 
       updateEnemies(stepDt);
       updatePickupsAndGates(stepDt);
@@ -882,7 +1089,7 @@
       const b2 = gp.buttons[2] && gp.buttons[2].pressed;
       const b3 = gp.buttons[3] && gp.buttons[3].pressed;
       if (b0 || b1) {
-        if (p.cantonTimer > 0 && p.swingAnim <= 0) triggerSwing();
+        if (p.cantonTimer > 0 && p.swingManualCd <= 0) triggerSwing(true);
       }
       if (b2 || b3) {
         triggerUlt();
@@ -890,20 +1097,21 @@
     }
 
     // Inertial flight physics: normal flight has smooth momentum;
-    // CCTV Big Pants cranks thrust way up & lowers damping for punchy rocket drift!
-    const maxSpeed = p.speed * (isCctv ? 1.95 : 1.0);
+    // Suzhou Qiuku increases responsiveness; CCTV Big Pants cranks thrust for rocket drift!
+    const isQiuku = state.pickedGate1 === 'qiuku';
+    const maxSpeed = p.speed * (isCctv ? 1.92 : 1.0);
     const hasDirInput = dx !== 0 || dy !== 0;
 
     if (pointer.active && !hasDirInput) {
       // Spring-damper toward finger target: responsive normally, lively rocket drift during CCTV!
-      const stiffness = isCctv ? 112 : 76;
-      const damping = isCctv ? 5.6 : 10.2;
+      const stiffness = isCctv ? 112 : isQiuku ? 90 : 78;
+      const damping = isCctv ? 5.6 : isQiuku ? 11.4 : 10.2;
       const ax = (pointer.targetX - p.x) * stiffness - p.vx * damping;
       const ay = (pointer.targetY - p.y) * stiffness - p.vy * damping;
       p.vx += ax * dt;
       p.vy += ay * dt;
       const curSpd = Math.hypot(p.vx, p.vy);
-      const cap = maxSpeed * 1.45;
+      const cap = maxSpeed * 1.42;
       if (curSpd > cap) {
         p.vx = (p.vx / curSpd) * cap;
         p.vy = (p.vy / curSpd) * cap;
@@ -912,8 +1120,8 @@
       const len = Math.max(1, Math.hypot(dx, dy));
       const nx = dx / len;
       const ny = dy / len;
-      const accel = isCctv ? 2150 : 1350;
-      const drag = isCctv ? 1.75 : 4.2;
+      const accel = isCctv ? 2150 : isQiuku ? 1620 : 1380;
+      const drag = isCctv ? 1.75 : isQiuku ? 4.8 : 4.2;
       p.vx += (nx * accel - p.vx * drag) * dt;
       p.vy += (ny * accel - p.vy * drag) * dt;
       const curSpd = Math.hypot(p.vx, p.vy);
@@ -923,7 +1131,7 @@
       }
     } else {
       // Coasting inertia when input is released (much slipperier during CCTV boost!)
-      const coastDrag = isCctv ? 1.7 : 5.2;
+      const coastDrag = isCctv ? 1.7 : isQiuku ? 6.0 : 5.2;
       const factor = Math.exp(-coastDrag * dt);
       p.vx *= factor;
       p.vy *= factor;
@@ -965,13 +1173,63 @@
 
     if (p.invuln > 0) p.invuln -= dt;
     if (p.swingAnim > 0) p.swingAnim -= dt;
+    if (p.swingManualCd > 0) p.swingManualCd -= dt;
 
-    // Passive ult drip (much faster during CCTV twin-jet boost!)
-    p.ultCharge = Math.min(100, p.ultCharge + dt * (isCctv ? 7.5 : 2.2));
+    // Passive ult drip (faster during CCTV twin-jet boost; scales with Shenyang Coin passive)
+    addUltCharge(dt * (isCctv ? 4.8 : 1.45));
 
-    // Fulushou timer
+    // Fulushou 3 orbiting wingmen with REAL gameplay effects!
     if (p.fulushouTimer > 0) {
       p.fulushouTimer -= dt;
+      if (p.fuBlockCd > 0) p.fuBlockCd -= dt;
+      if (p.luPulseCd > 0) p.luPulseCd -= dt;
+      if (p.shouHitCd > 0) p.shouHitCd -= dt;
+
+      // 0: 福 (Fu) intercepts normal enemy bullets near his orbit
+      const angFu = state.time * 3.2;
+      const fuX = p.x + Math.cos(angFu) * 62;
+      const fuY = p.y + Math.sin(angFu) * 46;
+      if (p.fuBlockCd <= 0) {
+        for (let i = state.enemyBullets.length - 1; i >= 0; i--) {
+          const eb = state.enemyBullets[i];
+          if (!eb.reflectable && Math.hypot(eb.x - fuX, eb.y - fuY) < 34) {
+            state.enemyBullets.splice(i, 1);
+            spawnParticles(eb.x, eb.y, '#ffd166', 8, 120);
+            pushShockwave(fuX, fuY, 44, '#ffd166', 0.24);
+            p.fuBlockCd = 0.65;
+            break;
+          }
+        }
+      }
+
+      // 1: 禄 (Lu) periodically fires a "bullet-to-gold" pulse clearing nearby bullets for bonus score
+      const angLu = state.time * 3.2 + (Math.PI * 2) / 3;
+      const luX = p.x + Math.cos(angLu) * 62;
+      const luY = p.y + Math.sin(angLu) * 46;
+      if (p.luPulseCd <= 0) {
+        p.luPulseCd = 2.4;
+        const cleared = clearNormalEnemyBullets(luX, luY, 118, '#ffd166', 45);
+        pushShockwave(luX, luY, 118, '#ffd166', 0.34);
+        if (cleared > 0) {
+          pushFloatText(luX, luY - 18, `禄星点金 +${Math.round(cleared * 45 * state.scoreMult)}`, '#ffd166', 12);
+        }
+      }
+
+      // 2: 寿 (Shou) rams nearby enemies with longevity aura
+      const angShou = state.time * 3.2 + (Math.PI * 4) / 3;
+      const shouX = p.x + Math.cos(angShou) * 62;
+      const shouY = p.y + Math.sin(angShou) * 46;
+      if (p.shouHitCd <= 0) {
+        for (const e of state.enemies) {
+          if (Math.hypot(e.x - shouX, e.y - shouY) < 36 + e.w * 0.3) {
+            e.hp -= 16;
+            e.flash = 0.1;
+            spawnParticles(e.x, e.y, '#ff8fab', 8, 130);
+            p.shouHitCd = 0.32;
+            break;
+          }
+        }
+      }
     }
 
     // Lujiazui Trio timers (Syringe overclock + Shanghai Tower spinning egg whisk!)
@@ -982,7 +1240,7 @@
       p.whiskTimer -= dt;
       const wx = p.x;
       const wy = p.y - 86;
-      const wr = 74;
+      const wr = 76;
       for (let i = state.enemyBullets.length - 1; i >= 0; i--) {
         const eb = state.enemyBullets[i];
         if (!eb.reflectable && Math.hypot(eb.x - wx, eb.y - wy) < wr) {
@@ -992,15 +1250,76 @@
       }
       for (const e of state.enemies) {
         if (Math.hypot(e.x - wx, e.y - wy) < wr + e.w * 0.35) {
-          e.hp -= 55 * dt;
+          if (e.shieldHp > 0) e.shieldHp = Math.max(0, e.shieldHp - 45 * dt);
+          else e.hp -= 65 * dt;
           e.flash = 0.08;
         }
       }
     }
 
-    // CCTV Big Pants thruster timer + blazing twin exhaust + afterimages
+    // Chongqing "Flying Kiss" dual rotating statues: whirlwind sweep + romantic piercing heart wave!
+    if (p.kissTimer > 0) {
+      p.kissTimer -= dt;
+      p.kissPulseCd -= dt;
+      const sweepR = 90;
+      // Swirling arms clear normal bullets & knock back / shred nearby minions
+      for (let i = state.enemyBullets.length - 1; i >= 0; i--) {
+        const eb = state.enemyBullets[i];
+        if (!eb.reflectable && Math.hypot(eb.x - p.x, eb.y - p.y) < sweepR) {
+          state.enemyBullets.splice(i, 1);
+          spawnParticles(eb.x, eb.y, '#ff8fab', 4, 130);
+        }
+      }
+      for (const e of state.enemies) {
+        const dxE = e.x - p.x;
+        const dyE = e.y - p.y;
+        const distE = Math.hypot(dxE, dyE);
+        if (distE < sweepR + e.w * 0.35) {
+          if (e.shieldHp > 0) e.shieldHp = Math.max(0, e.shieldHp - 70 * dt);
+          else e.hp -= 82 * dt;
+          e.flash = 0.08;
+          // Knock minion outward with whirlwind spin!
+          if (distE > 1) {
+            e.baseX = Math.max(30, Math.min(W - 30, e.baseX + (dxE / distE) * 180 * dt));
+            e.y += (dyE / distE) * 120 * dt - 40 * dt;
+          }
+        }
+      }
+      // Every 1.55s the two statues kiss overhead and blast a giant piercing heart wave!
+      if (p.kissPulseCd <= 0) {
+        p.kissPulseCd = 1.55;
+        state.playerBullets.push({
+          x: p.x,
+          y: p.y - 44,
+          vx: 0,
+          vy: -510,
+          r: 28,
+          damage: 34,
+          kind: 'kiss_heart'
+        });
+        pushShockwave(p.x, p.y - 36, 98, '#ff8fab', 0.3);
+        pushFloatText(p.x, p.y - 58, '💋 飞天一吻!', '#ff8fab', 13);
+        global.SoundFX.kissPulse();
+      }
+    }
+
+    // CCTV Big Pants thruster timer + blazing twin exhaust + Mach sonic cone shield!
+    p.sonicActive = false;
     if (p.cctvTimer > 0) {
       p.cctvTimer -= dt;
+      const curSpd = Math.hypot(p.vx, p.vy);
+      p.sonicActive = curSpd > 380;
+      if (p.sonicActive) {
+        // Breaking the sound barrier shatters normal red bullets right in front of the nose!
+        for (let i = state.enemyBullets.length - 1; i >= 0; i--) {
+          const eb = state.enemyBullets[i];
+          if (!eb.reflectable && Math.hypot(eb.x - p.x, eb.y - (p.y - 12)) < 48) {
+            state.enemyBullets.splice(i, 1);
+            spawnParticles(eb.x, eb.y, '#38e8ff', 6, 150);
+            state.score += Math.round(35 * state.scoreMult);
+          }
+        }
+      }
       if (p.afterimages.length < 8 && Math.random() < 0.65) {
         p.afterimages.push({ x: p.x, y: p.y, tilt: p.tiltAngle, life: 0.2, maxLife: 0.2 });
       }
@@ -1020,12 +1339,21 @@
       }
     }
 
-    // Canton Tower bat timer + auto-swing
+    // Canton Tower bat timer + smart auto-swing (immediately swings if a purple orb enters hit range!)
     if (p.cantonTimer > 0) {
       p.cantonTimer -= dt;
       p.swingAutoCd -= dt;
-      if (p.swingAutoCd <= 0) {
-        triggerSwing();
+      let orbInRange = false;
+      if (p.swingAnim <= 0 && p.swingAutoCd <= 0.42) {
+        for (const b of state.enemyBullets) {
+          if (b.reflectable && b.y <= p.y + 20 && Math.hypot(b.x - p.x, b.y - (p.y - 28)) <= 108) {
+            orbInRange = true;
+            break;
+          }
+        }
+      }
+      if (p.swingAutoCd <= 0 || orbInRange) {
+        triggerSwing(false);
       }
     }
 
@@ -1033,24 +1361,28 @@
     p.fireCd -= dt;
     if (p.fireCd <= 0) {
       const isPeach = p.fulushouTimer > 0;
-      let baseCd = isPeach ? 0.16 : 0.19;
-      if (p.lujiazuiTimer > 0) baseCd *= 0.62;
-      if (p.cctvTimer > 0) baseCd *= 0.48;
-      p.fireCd = baseCd;
-      const dmg = isPeach ? 10 : 5;
-      const r = isPeach ? 12 : 7;
+      let baseCd = isPeach ? 0.17 : 0.19;
+      if (p.lujiazuiTimer > 0) baseCd *= 0.72;
+      if (p.cctvTimer > 0) baseCd *= 0.62;
+      // Cap combined fire rate so stacked buffs never melt Boss in 3s or starve bullet pool
+      p.fireCd = Math.max(0.095, baseCd);
+
+      const peachDmg = p.fireLevel === 1 ? 8.5 : p.fireLevel === 2 ? 7.6 : 6.6;
+      const dmg = isPeach ? peachDmg : 5;
+      const r = isPeach ? 11.5 : 7;
       const kind = isPeach ? 'peach' : 'snowball';
-      const spdMult = p.cctvTimer > 0 ? 1.35 : 1.0;
+      const spdMult = p.cctvTimer > 0 ? 1.3 : 1.0;
 
       if (p.fireLevel === 1) {
-        pushPlayerBullet({ x: p.x, y: p.y - 30, vx: 0, vy: -560 * spdMult, r, damage: dmg, kind });
+        pushPlayerBullet({ x: p.x, y: p.y - 30, vx: 0, vy: -560 * spdMult, r, damage: dmg, kind, pierce: isPeach ? 1 : 0 });
       } else if (p.fireLevel === 2) {
-        pushPlayerBullet({ x: p.x - 14, y: p.y - 26, vx: -18, vy: -560 * spdMult, r, damage: dmg, kind });
-        pushPlayerBullet({ x: p.x + 14, y: p.y - 26, vx: 18, vy: -560 * spdMult, r, damage: dmg, kind });
+        pushPlayerBullet({ x: p.x - 14, y: p.y - 26, vx: -16, vy: -560 * spdMult, r, damage: dmg, kind, pierce: isPeach ? 1 : 0 });
+        pushPlayerBullet({ x: p.x + 14, y: p.y - 26, vx: 16, vy: -560 * spdMult, r, damage: dmg, kind, pierce: isPeach ? 1 : 0 });
       } else {
-        pushPlayerBullet({ x: p.x, y: p.y - 32, vx: 0, vy: -580 * spdMult, r, damage: dmg, kind });
-        pushPlayerBullet({ x: p.x - 16, y: p.y - 24, vx: -75, vy: -550 * spdMult, r, damage: dmg, kind });
-        pushPlayerBullet({ x: p.x + 16, y: p.y - 24, vx: 75, vy: -550 * spdMult, r, damage: dmg, kind });
+        const sideDmg = isPeach ? dmg * 0.92 : 4.5;
+        pushPlayerBullet({ x: p.x, y: p.y - 32, vx: 0, vy: -585 * spdMult, r, damage: dmg, kind, pierce: isPeach ? 1 : 0 });
+        pushPlayerBullet({ x: p.x - 16, y: p.y - 24, vx: -68, vy: -555 * spdMult, r, damage: sideDmg, kind, pierce: isPeach ? 1 : 0 });
+        pushPlayerBullet({ x: p.x + 16, y: p.y - 24, vx: 68, vy: -555 * spdMult, r, damage: sideDmg, kind, pierce: isPeach ? 1 : 0 });
       }
 
       if (isPeach) global.SoundFX.peach();
@@ -1086,16 +1418,32 @@
           spawnParticles(b.x, b.y, '#ffffff', 3, 90);
         }
       }
-      // Melt enemies
+      // Melt enemies & shields
       for (const e of state.enemies) {
         if (Math.abs(e.x - beamCx) < beamHalfW + e.w * 0.4 && e.y < state.player.y) {
-          e.hp -= 120 * dt;
+          e.shieldHp = 0;
+          e.hp -= 130 * dt;
           e.flash = 0.08;
         }
       }
-      // Massive Boss DPS (only after Boss has entered screen)
-      if (state.boss && state.boss.y >= state.boss.targetY - 20 && Math.abs(state.boss.x - beamCx) < beamHalfW + state.boss.w * 0.45) {
-        state.boss.hp -= 78 * dt;
+      // Melt mini-boss if present
+      if (state.miniBoss && state.miniBoss.y >= state.miniBoss.targetY - 20 && Math.abs(state.miniBoss.x - beamCx) < beamHalfW + state.miniBoss.w * 0.45) {
+        const mult = state.miniBoss.vulnerableTimer > 0 ? 1.25 : 1.0;
+        state.miniBoss.hp -= 75 * mult * dt;
+        state.miniBoss.flash = 0.08;
+        if (Math.random() < 0.4) {
+          spawnParticles(state.miniBoss.x + (-45 + Math.random() * 90), state.miniBoss.y + 20, '#ffffff', 3, 170);
+        }
+      }
+      // Massive Boss DPS (respects phase transition invulnerability and armor-break bonus)
+      if (
+        state.boss &&
+        state.boss.y >= state.boss.targetY - 20 &&
+        state.boss.phaseInvuln <= 0 &&
+        Math.abs(state.boss.x - beamCx) < beamHalfW + state.boss.w * 0.45
+      ) {
+        const mult = (state.boss.vulnerableTimer > 0 ? 1.25 : 1.0) * (state.boss.stunTimer > 0 ? 1.35 : 1.0);
+        state.boss.hp -= 72 * mult * dt;
         state.boss.flash = 0.08;
         if (Math.random() < 0.45) {
           spawnParticles(
@@ -1112,54 +1460,317 @@
     }
   }
 
-  function updateAscent(dt) {
-    state.ascentTime += dt;
-    const t = state.ascentTime;
+  function createEnemy(type, x, y, extra = {}) {
+    const base = {
+      type,
+      x,
+      y,
+      baseX: x,
+      w: 48,
+      h: 32,
+      hp: 12,
+      maxHp: 12,
+      shieldHp: 0,
+      maxShieldHp: 0,
+      vy: 100,
+      vx: 0,
+      swayAmp: 46,
+      swayFreq: 1.8,
+      age: 0,
+      shootCd: 1.0 + Math.random() * 0.9,
+      flash: 0,
+      // Special AI fields
+      aiState: 'enter', // kamikaze: enter|aim|dive; sniper: enter|aim|lock|fire|leave
+      aiTimer: 0.7,
+      targetY: 130,
+      aimX: x,
+      shotsLeft: 2
+    };
+    if (type === 'drone') {
+      base.w = 46;
+      base.h = 44;
+      base.hp = 32;
+      base.maxHp = 32;
+      base.vy = 72;
+      base.swayAmp = 34;
+      base.shootCd = 1.2;
+    } else if (type === 'kamikaze') {
+      base.w = 42;
+      base.h = 44;
+      base.hp = 16;
+      base.maxHp = 16;
+      base.vy = 135;
+      base.swayAmp = 0;
+      base.targetY = 120 + Math.random() * 65;
+      base.aiTimer = 0.65;
+    } else if (type === 'sniper') {
+      base.w = 44;
+      base.h = 46;
+      base.hp = 38;
+      base.maxHp = 38;
+      base.vy = 115;
+      base.swayAmp = 0;
+      base.targetY = 112 + Math.random() * 52;
+      base.aiTimer = 1.0;
+      base.shotsLeft = 2;
+    } else if (type === 'shield_ufo') {
+      base.w = 58;
+      base.h = 44;
+      base.hp = 60;
+      base.maxHp = 60;
+      base.shieldHp = 28;
+      base.maxShieldHp = 28;
+      base.vy = 56;
+      base.swayAmp = 26;
+      base.swayFreq = 1.3;
+      base.shootCd = 1.35;
+    }
+    Object.assign(base, extra);
+    if (base.baseX == null) base.baseX = base.x;
+    state.enemies.push(base);
+    return base;
+  }
 
-    // Scripted showcases so player experiences all props in Act 2
-    if (t >= 6.5 && !state.scriptFlags.canton1) {
-      state.scriptFlags.canton1 = true;
+  function spawnFormation(kind) {
+    if (kind === 'v_ufo') {
+      // 5-UFO V-formation
+      const cx = W * 0.5;
+      const offsets = [-128, -64, 0, 64, 128];
+      offsets.forEach((ox, idx) => {
+        const yOff = Math.abs(idx - 2) * 34;
+        createEnemy('ufo', cx + ox, -40 - yOff, { swayAmp: 22, swayFreq: 1.6, vy: 95, shootCd: 1.1 + idx * 0.25 });
+      });
+    } else if (kind === 'snake_pair') {
+      // Twin criss-crossing snake columns + center drone
+      for (let i = 0; i < 4; i++) {
+        createEnemy('ufo', W * 0.28, -40 - i * 48, { swayAmp: 78, swayFreq: 2.3, age: i * 0.5, vy: 108, shootCd: 1.4 + i * 0.3 });
+        createEnemy('ufo', W * 0.72, -64 - i * 48, { swayAmp: -78, swayFreq: 2.3, age: i * 0.5, vy: 108, shootCd: 1.5 + i * 0.3 });
+      }
+      createEnemy('drone', W * 0.5, -52, { swayAmp: 24, vy: 68 });
+    } else if (kind === 'drone_wing') {
+      createEnemy('drone', W * 0.3, -44, { swayAmp: 26, vy: 66, shootCd: 0.9 });
+      createEnemy('drone', W * 0.7, -44, { swayAmp: 26, vy: 66, shootCd: 1.25 });
+      createEnemy('ufo', W * 0.5, -80, { swayAmp: 40, vy: 92 });
+    } else if (kind === 'kamikaze_trio') {
+      [W * 0.24, W * 0.5, W * 0.76].forEach((kx, i) => {
+        createEnemy('kamikaze', kx, -40 - i * 35, { targetY: 125 + i * 18 });
+      });
+      createEnemy('ufo', W * 0.36, -90, { swayAmp: 30, vy: 95 });
+      createEnemy('ufo', W * 0.64, -90, { swayAmp: 30, vy: 95 });
+    } else if (kind === 'skewer_rush') {
+      // Big Pants rocket ramming delight: a juicy diagonal skewer of UFOs + dive bombers!
+      const fromLeft = Math.random() < 0.5;
+      for (let i = 0; i < 6; i++) {
+        const sx = fromLeft ? 75 + i * 56 : W - 75 - i * 56;
+        createEnemy(i % 2 === 0 ? 'ufo' : 'kamikaze', sx, -36 - i * 44, {
+          swayAmp: 12,
+          vy: 128,
+          targetY: 140 + (i % 3) * 24,
+          shootCd: 2.2
+        });
+      }
+    } else if (kind === 'sniper_escort') {
+      createEnemy('sniper', W * 0.2, -40, { targetY: 118, aiTimer: 0.9 });
+      createEnemy('sniper', W * 0.8, -40, { targetY: 118, aiTimer: 1.35 });
+      createEnemy('shield_ufo', W * 0.5, -55, { swayAmp: 24, vy: 54 });
+    } else if (kind === 'trio_feast') {
+      // High-density juicy wave right after Trio Gate 2 so Lujiazui / Fulushou feel awesome!
+      createEnemy('shield_ufo', W * 0.3, -48, { swayAmp: 18, vy: 54 });
+      createEnemy('shield_ufo', W * 0.7, -48, { swayAmp: 18, vy: 54 });
+      for (let i = 0; i < 5; i++) {
+        createEnemy('ufo', 65 + i * 80, -96 - Math.abs(i - 2) * 28, { swayAmp: 20, vy: 98 });
+      }
+    } else if (kind === 'spiral_rush') {
+      // Flying Kiss showcase wave: symmetric swarm for maximum whirlwind knockback satisfaction!
+      for (let i = 0; i < 4; i++) {
+        createEnemy('ufo', W * 0.22 + i * 24, -40 - i * 40, { swayAmp: 42, swayFreq: 2.0, vy: 110 });
+        createEnemy('ufo', W * 0.78 - i * 24, -40 - i * 40, { swayAmp: -42, swayFreq: 2.0, vy: 110 });
+      }
+      createEnemy('drone', W * 0.5, -56, { swayAmp: 20, vy: 68 });
+      createEnemy('kamikaze', W * 0.36, -110, { targetY: 145 });
+      createEnemy('kamikaze', W * 0.64, -110, { targetY: 145 });
+    }
+  }
+
+  function updateAscent(dt) {
+    // Freeze ascent timer while mid-stage Mini-Boss is active so player fights it cleanly
+    if (!state.miniBoss) {
+      state.ascentTime += dt;
+    }
+    const t = state.ascentTime;
+    const F = state.scriptFlags;
+
+    // --- ACT 2.1: Warmup & Canton Tower tutorial (0s - 24s) ---
+    if (t >= 1.2 && !F.w1) { F.w1 = true; spawnFormation('v_ufo'); }
+    if (t >= 5.5 && !F.w2) { F.w2 = true; spawnFormation('snake_pair'); }
+    if (t >= 8.5 && !F.canton1) { F.canton1 = true; spawnPickup('canton', W * 0.5); }
+    if (t >= 10.2 && !F.w3) { F.w3 = true; spawnFormation('drone_wing'); }
+    if (t >= 14.8 && !F.w4) { F.w4 = true; spawnFormation('kamikaze_trio'); }
+    if (t >= 21.0 && !F.gates1) { F.gates1 = true; spawnDualGates(); }
+
+    // --- ACT 2.2: Elite Rush & Big Pants Speedrun + Mini-Boss (24.5s - 52s) ---
+    if (t >= 25.5 && !F.w5) { F.w5 = true; spawnFormation('sniper_escort'); }
+    if (t >= 31.5 && !F.w6) { F.w6 = true; spawnFormation('drone_wing'); }
+    if (t >= 36.2 && !F.cctv1) { F.cctv1 = true; spawnPickup('cctv', W * 0.5); }
+    if (t >= 38.2 && !F.w7) { F.w7 = true; spawnFormation('skewer_rush'); }
+    if (t >= 42.2 && !F.w8) { F.w8 = true; spawnFormation('skewer_rush'); }
+    if (t >= 46.8 && !F.w9) { F.w9 = true; spawnFormation('sniper_escort'); }
+    if (t >= 51.5 && !F.miniboss1) { F.miniboss1 = true; spawnMiniBoss(); }
+
+    // --- ACT 2.3: Trio Gate & Chongqing Flying Kiss Climax (52s - 92s) ---
+    if (t >= 56.5 && !F.gates2) { F.gates2 = true; spawnTrioGates(); }
+    if (t >= 61.2 && !F.w10) { F.w10 = true; spawnFormation('trio_feast'); }
+    if (t >= 67.2 && !F.w11) {
+      F.w11 = true;
+      spawnFormation('kamikaze_trio');
+      createEnemy('sniper', W * 0.18, -42, { targetY: 118, aiTimer: 1.0 });
+      createEnemy('sniper', W * 0.82, -42, { targetY: 118, aiTimer: 1.3 });
+    }
+    if (t >= 73.2 && !F.kiss1) { F.kiss1 = true; spawnPickup('kiss', W * 0.5); }
+    if (t >= 75.2 && !F.w12) { F.w12 = true; spawnFormation('spiral_rush'); }
+    if (t >= 80.2 && !F.w13) { F.w13 = true; spawnFormation('trio_feast'); }
+    if (t >= 85.2 && !F.w14) {
+      F.w14 = true;
+      spawnFormation('drone_wing');
+      createEnemy('shield_ufo', W * 0.5, -50, { swayAmp: 20, vy: 56 });
+    }
+
+    // Ambient filler spawns ONLY outside gate safe windows & mini-boss & final 4.5s breather
+    const inGateSafeWindow =
+      (t >= 19.0 && t <= 24.5) ||
+      (t >= 50.0 && t <= 53.0) ||
+      (t >= 54.5 && t <= 60.5) ||
+      t >= state.ascentDuration - 4.5;
+
+    if (!state.miniBoss && !inGateSafeWindow) {
+      state.spawnTimer -= dt;
+      if (state.spawnTimer <= 0 && state.enemies.length < 9) {
+        state.spawnTimer = t < 25 ? 2.1 : t < 55 ? 1.75 : 1.55;
+        const r = Math.random();
+        const type = t > 26 && r < 0.2 ? 'kamikaze' : r < 0.45 ? 'drone' : 'ufo';
+        createEnemy(type, 46 + Math.random() * (W - 92), -36);
+      }
+    }
+
+    if (t >= state.ascentDuration && !state.miniBoss) {
+      enterBossPhase();
+    }
+  }
+
+  function updateMiniBoss(dt) {
+    const mb = state.miniBoss;
+    if (!mb) return;
+    if (mb.flash > 0) mb.flash -= dt;
+    if (mb.vulnerableTimer > 0) mb.vulnerableTimer -= dt;
+    mb.age += dt;
+
+    // Slide in from top
+    if (mb.y < mb.targetY) {
+      mb.y = Math.min(mb.targetY, mb.y + 150 * dt);
+      return;
+    }
+
+    // Patrol smoothly
+    mb.x += mb.moveDir * 78 * dt;
+    if (mb.x > W - 92) mb.moveDir = -1;
+    if (mb.x < 92) mb.moveDir = 1;
+
+    // Drop a helpful Canton Tower 3.5s into fight if player doesn't have one
+    if (!mb.cantonHelped && mb.age >= 3.5 && state.player.cantonTimer <= 0.5) {
+      mb.cantonHelped = true;
       spawnPickup('canton', W * 0.5);
     }
-    if (t >= 13.0 && !state.scriptFlags.gates1) {
-      state.scriptFlags.gates1 = true;
-      spawnDualGates();
-    }
-    if (t >= 17.5 && !state.scriptFlags.cctv1) {
-      state.scriptFlags.cctv1 = true;
-      spawnPickup('cctv', W * 0.5);
-    }
-    if (t >= 22.5 && !state.scriptFlags.gates2) {
-      state.scriptFlags.gates2 = true;
-      spawnTrioGates();
+
+    // Alternating 5 / 6 petal fan volley with clear dodge corridors
+    mb.shootCd -= dt;
+    if (mb.shootCd <= 0) {
+      mb.shootCd = 1.48;
+      mb.shootFlip = !mb.shootFlip;
+      const count = mb.shootFlip ? 5 : 6;
+      const step = 0.25;
+      for (let k = 0; k < count; k++) {
+        const ang = Math.PI / 2 + (k - (count - 1) / 2) * step;
+        pushEnemyBullet({
+          x: mb.x,
+          y: mb.y + 28,
+          vx: Math.cos(ang) * 188,
+          vy: Math.sin(ang) * 188,
+          r: 6,
+          reflectable: false,
+          color: '#38e8ff'
+        });
+      }
     }
 
-    // Spawn alien waves
-    state.spawnTimer -= dt;
-    if (state.spawnTimer <= 0 && t < state.ascentDuration - 2.5) {
-      state.spawnTimer = t < 15 ? 1.05 : 0.82;
-      const isDrone = Math.random() < (t > 12 ? 0.4 : 0.2);
-      state.enemies.push({
-        type: isDrone ? 'drone' : 'ufo',
-        x: 42 + Math.random() * (W - 84),
-        y: -36,
-        w: isDrone ? 44 : 48,
-        h: isDrone ? 44 : 32,
-        hp: isDrone ? 24 : 11,
-        vy: isDrone ? 75 : 105,
-        swayAmp: isDrone ? 32 : 58,
-        swayFreq: 1.8 + Math.random(),
-        baseX: 0,
-        age: Math.random() * 6,
-        shootCd: 0.9 + Math.random() * 1.2,
-        flash: 0
-      });
-      state.enemies[state.enemies.length - 1].baseX =
-        state.enemies[state.enemies.length - 1].x;
+    // Reflectable purple orbs for Canton Tower counterplay
+    mb.orbCd -= dt;
+    if (mb.orbCd <= 0) {
+      mb.orbCd = 3.3;
+      const baseAng = Math.atan2(state.player.y - mb.y, state.player.x - mb.x);
+      for (const off of [-0.2, 0.2]) {
+        pushEnemyBullet({
+          x: mb.x,
+          y: mb.y + 24,
+          vx: Math.cos(baseAng + off) * 165,
+          vy: Math.sin(baseAng + off) * 165,
+          r: 14,
+          reflectable: true
+        });
+      }
     }
 
-    if (t >= state.ascentDuration) {
-      enterBossPhase();
+    // Twin wing lasers with crisp 1.0s telegraph (locks position in last 0.25s!)
+    mb.laserTimer -= dt;
+    if (mb.laserState === 'idle' && mb.laserTimer <= 0) {
+      mb.laserState = 'warn';
+      mb.laserTimer = 1.0;
+      mb.laserLocked = false;
+      mb.laserX1 = Math.max(42, mb.x - 52);
+      mb.laserX2 = Math.min(W - 42, mb.x + 52);
+      global.SoundFX.laserWarn();
+    } else if (mb.laserState === 'warn') {
+      if (mb.laserTimer > 0.25) {
+        mb.laserX1 = Math.max(42, mb.x - 52);
+        mb.laserX2 = Math.min(W - 42, mb.x + 52);
+      } else {
+        mb.laserLocked = true;
+      }
+      if (mb.laserTimer <= 0) {
+        mb.laserState = 'fire';
+        mb.laserTimer = 0.52;
+        state.shake = 5;
+        global.SoundFX.laserFire();
+      }
+    } else if (mb.laserState === 'fire') {
+      if (
+        state.player.y > mb.y + 26 &&
+        (Math.abs(state.player.x - mb.laserX1) < 20 || Math.abs(state.player.x - mb.laserX2) < 20)
+      ) {
+        damagePlayer();
+      }
+      if (mb.laserTimer <= 0) {
+        mb.laserState = 'idle';
+        mb.laserTimer = 4.6;
+      }
+    }
+
+    // Defeat check (or soft retreat after 29s so run never stalls)
+    if (mb.hp <= 0 || mb.age >= 29) {
+      const defeated = mb.hp <= 0;
+      if (defeated) {
+        const C = global.CopyStore;
+        state.enemiesDefeated += 3;
+        state.score += Math.round(1800 * state.scoreMult);
+        addUltCharge(22);
+        state.shake = 12;
+        clearNormalEnemyBullets(mb.x, mb.y, Infinity, '#ffd166', 25);
+        pushShockwave(mb.x, mb.y, 210, '#ffd166', 0.45);
+        spawnParticles(mb.x, mb.y, '#ffd166', 36, 240);
+        spawnPickup('power', mb.x, mb.y + 10);
+        global.SoundFX.bossPhase();
+        showBanner(C.get('banner_miniboss_clear_title'), C.get('banner_miniboss_clear_sub'), 2.6);
+      }
+      state.miniBoss = null;
     }
   }
 
@@ -1167,6 +1778,10 @@
     const b = state.boss;
     if (!b) return;
     if (b.flash > 0) b.flash -= dt;
+    if (b.phaseInvuln > 0) b.phaseInvuln -= dt;
+    if (b.vulnerableTimer > 0) b.vulnerableTimer -= dt;
+    if (b.stunTimer > 0) b.stunTimer -= dt;
+    if (b.heatPauseTimer > 0) b.heatPauseTimer -= dt;
 
     // Slide in from top
     if (b.y < b.targetY) {
@@ -1174,41 +1789,60 @@
       return;
     }
 
-    // Horizontal patrol
-    const patrolSpeed = b.phase === 3 ? 115 : b.phase === 2 ? 92 : 70;
-    b.x += b.moveDir * patrolSpeed * dt;
-    if (b.x > W - 95) b.moveDir = -1;
-    if (b.x < 95) b.moveDir = 1;
-
-    // Check defeat BEFORE phase transitions so a kill shot never overlaps P3 SFX with victory
+    // Check defeat BEFORE phase transitions -> dramatic 0.58s slow-mo kill beat before victory!
     if (b.hp <= 0) {
+      b.hp = 0;
       state.score += Math.round(5000 * state.scoreMult);
-      spawnParticles(b.x, b.y, '#ffd166', 45, 260);
-      startVictory();
+      state.enemyBullets = [];
+      state.enemies = [];
+      state.shake = 18;
+      state.whiteFlash = 0.85;
+      state.bossDeathTimer = 0.58;
+      pushShockwave(b.x, b.y, 260, '#ffd166', 0.55);
+      spawnParticles(b.x, b.y, '#ffd166', 48, 280);
+      global.SoundFX.bossPhase();
       return;
     }
 
-    // Check phase transitions (independent ifs so burst damage never skips P2 logic)
+    // Phase transitions with clear component destruction & fair bullet-clear protection
     const ratio = b.hp / b.maxHp;
     const C = global.CopyStore;
-    if (b.phase === 1 && ratio <= 0.65) {
+    if (b.phase === 1 && ratio <= 0.66) {
       b.phase = 2;
+      b.phaseInvuln = 0.9;
       b.laserState = 'idle';
-      b.laserTimer = 3.8;
-      state.shake = 12;
+      b.laserTimer = 4.2;
+      b.heatPauseTimer = 0;
+      b.p2ParryHits = 0;
+      b.shootCd = 1.0;
+      b.orbCd = 1.8;
+      state.shake = 14;
+      state.whiteFlash = 0.4;
+      clearNormalEnemyBullets(b.x, b.y, Infinity, '#38e8ff', 20);
+      pushShockwave(b.x, b.y + 85, 220, '#38e8ff', 0.48);
+      spawnParticles(b.x, b.y + 85, '#38e8ff', 34, 240);
+      pushFloatText(b.x, b.y + 60, '💥 推进器已拆毁!', '#38e8ff', 16);
       global.SoundFX.bossPhase();
-      spawnParticles(b.x, b.y + 80, '#38e8ff', 28, 220);
       showBanner(C.get('boss_p2_break'), C.get('boss_p2_hint'), 3.2);
       spawnPickup('canton', W * 0.5);
       b.cantonDropCd = 9.5;
     }
-    if (b.phase === 2 && ratio <= 0.3) {
+    if (b.phase === 2 && ratio <= 0.33) {
       b.phase = 3;
+      b.phaseInvuln = 0.9;
+      b.stunTimer = 0;
       b.laserState = 'idle';
-      b.laserTimer = 2.6;
-      state.shake = 14;
+      b.laserTimer = 3.2;
+      b.p3Cycle = 0;
+      b.p3SummonCd = 4.5;
+      state.shake = 16;
+      state.whiteFlash = 0.5;
+      clearNormalEnemyBullets(b.x, b.y, Infinity, '#ff3b5c', 20);
+      pushShockwave(b.x, b.y, 240, '#ff3b5c', 0.5);
+      spawnParticles(b.x, b.y, '#ff3b5c', 38, 250);
+      pushFloatText(b.x, b.y - 10, '💥 外星触手已清除!', '#ff8fab', 16);
+      global.SoundFX.setBgmTempo(1.18);
       global.SoundFX.bossPhase();
-      spawnParticles(b.x, b.y, '#ff3b5c', 32, 240);
       showBanner(C.get('boss_p3_break'), C.get('boss_p3_ult'), 3.2);
       if (!b.flsDroppedP3) {
         b.flsDroppedP3 = true;
@@ -1218,101 +1852,208 @@
           activateLujiazuiTrio();
         }
       }
-      state.player.ultCharge = 100;
+      // Fair +35% reinforcement charge instead of free instant-skip 100%
+      addUltCharge(35);
+      pushFloatText(state.player.x, state.player.y - 46, '广西支援充能 +35%!', '#38e8ff', 14);
     }
 
-    // Boss attacks per phase
-    b.shootCd -= dt;
-    if (b.shootCd <= 0) {
-      if (b.phase === 1) {
-        b.shootCd = 1.25;
-        for (let k = -2; k <= 2; k++) {
-          const ang = Math.PI / 2 + k * 0.24;
-          pushEnemyBullet({
-            x: b.x,
-            y: b.y + 85,
-            vx: Math.cos(ang) * 205,
-            vy: Math.sin(ang) * 205,
-            r: 6,
-            reflectable: false
-          });
-        }
-      } else if (b.phase === 2) {
-        b.shootCd = 1.45;
-        for (let k = -3; k <= 3; k++) {
-          const ang = Math.PI / 2 + k * 0.21;
-          pushEnemyBullet({
-            x: b.x,
-            y: b.y + 20,
-            vx: Math.cos(ang) * 195,
-            vy: Math.sin(ang) * 195,
-            r: 6,
-            reflectable: false
-          });
-        }
-      } else {
-        b.shootCd = 0.95;
-        for (let k = -3; k <= 3; k++) {
-          const ang = Math.PI / 2 + k * 0.22 + Math.sin(state.time * 3) * 0.12;
-          pushEnemyBullet({
-            x: b.x,
-            y: b.y - 30,
-            vx: Math.cos(ang) * 225,
-            vy: Math.sin(ang) * 225,
-            r: 6.5,
-            reflectable: false
-          });
+    // Horizontal patrol pauses during P1 laser overheat or P2 tentacle stun!
+    if (b.stunTimer <= 0 && b.heatPauseTimer <= 0) {
+      const patrolSpeed = b.phase === 3 ? 112 : b.phase === 2 ? 86 : 72;
+      b.x += b.moveDir * patrolSpeed * dt;
+      if (b.x > W - 95) b.moveDir = -1;
+      if (b.x < 95) b.moveDir = 1;
+    }
+
+    // Hold fire during phase-change animation or P2 stun break
+    if (b.phaseInvuln > 0 || b.stunTimer > 0) return;
+
+    // --- Boss Phase-Distinct Attack Patterns ---
+    if (b.phase === 1) {
+      // P1: Alternating 5 / 6 petal fan volleys + Twin vertical lasers with overheat DPS window
+      if (b.heatPauseTimer <= 0) {
+        b.shootCd -= dt;
+        if (b.shootCd <= 0) {
+          b.shootCd = 1.32;
+          b.shootFlip = !b.shootFlip;
+          const count = b.shootFlip ? 5 : 6;
+          const step = 0.25;
+          for (let k = 0; k < count; k++) {
+            const ang = Math.PI / 2 + (k - (count - 1) / 2) * step;
+            pushEnemyBullet({
+              x: b.x,
+              y: b.y + 82,
+              vx: Math.cos(ang) * 195,
+              vy: Math.sin(ang) * 195,
+              r: 6,
+              reflectable: false,
+              color: b.shootFlip ? '#ff4d6d' : '#ff9f1c'
+            });
+          }
         }
       }
-    }
 
-    // Phase 1 & 3 telegraphed vertical laser (hitbox aligned with visual beam start at b.y + 80)
-    if (b.phase === 1 || b.phase === 3) {
+      // Twin telegraphed vertical lasers (one on player, one offset ±108px)
       b.laserTimer -= dt;
       if (b.laserState === 'idle' && b.laserTimer <= 0) {
         b.laserState = 'warn';
-        b.laserTimer = 0.85;
-        b.laserX = state.player.x;
-      } else if (b.laserState === 'warn' && b.laserTimer <= 0) {
-        b.laserState = 'fire';
-        b.laserTimer = 0.55;
-        state.shake = 5;
+        b.laserTimer = 0.95;
+        b.laserLocked = false;
+        const sideOffset = state.player.x < W / 2 ? 112 : -112;
+        b.laserXs = [state.player.x, Math.max(36, Math.min(W - 36, state.player.x + sideOffset))];
+        global.SoundFX.laserWarn();
+      } else if (b.laserState === 'warn') {
+        if (b.laserTimer > 0.26) {
+          const sideOffset = state.player.x < W / 2 ? 112 : -112;
+          b.laserXs = [state.player.x, Math.max(36, Math.min(W - 36, state.player.x + sideOffset))];
+        } else {
+          b.laserLocked = true;
+        }
+        if (b.laserTimer <= 0) {
+          b.laserState = 'fire';
+          b.laserTimer = 0.56;
+          state.shake = 6;
+          global.SoundFX.laserFire();
+        }
       } else if (b.laserState === 'fire') {
-        if (Math.abs(state.player.x - b.laserX) < 26 && state.player.y > b.y + 80) {
-          damagePlayer();
+        for (const lx of b.laserXs) {
+          if (Math.abs(state.player.x - lx) < 23 && state.player.y > b.y + 75) {
+            damagePlayer();
+          }
         }
         if (b.laserTimer <= 0) {
           b.laserState = 'idle';
-          b.laserTimer = b.phase === 3 ? 2.6 : 3.8;
+          b.laserTimer = 4.4;
+          b.heatPauseTimer = 1.1; // Thruster overheat breather & output window!
+          pushFloatText(b.x, b.y + 92, '推进器过热!', '#ffd166', 13);
         }
       }
-    }
+    } else if (b.phase === 2) {
+      // P2: Slow readable dual-arm spiral + tri-orb reflectable baseball volleys!
+      b.shootCd -= dt;
+      if (b.shootCd <= 0) {
+        b.shootCd = 0.66;
+        b.spiralAngle += 0.36;
+        for (let arm = 0; arm < 4; arm++) {
+          const ang = b.spiralAngle + (arm * Math.PI) / 2;
+          // Keep spiral heading mostly downward/sideways so top space stays clean
+          if (Math.sin(ang) < -0.25) continue;
+          pushEnemyBullet({
+            x: b.x,
+            y: b.y + 18,
+            vx: Math.cos(ang) * 168,
+            vy: Math.sin(ang) * 168 + 24,
+            r: 5.8,
+            reflectable: false,
+            color: '#c77dff'
+          });
+        }
+      }
 
-    // Phase 2 & 3 reflectable giant purple energy orbs + Canton Tower drops
-    if (b.phase >= 2) {
+      // 2-3 purple reflectable orbs in crisp triangular formation
       b.orbCd -= dt;
       if (b.orbCd <= 0) {
-        b.orbCd = b.phase === 2 ? 1.9 : 2.3;
-        const dx = state.player.x - b.x;
-        const dy = state.player.y - b.y;
-        const baseAng = Math.atan2(dy, dx);
-        const count = b.phase === 2 ? 2 : 3;
+        b.orbCd = 2.65;
+        const baseAng = Math.atan2(state.player.y - b.y, state.player.x - b.x);
+        const count = b.hp / b.maxHp < 0.48 ? 3 : 2;
         for (let i = 0; i < count; i++) {
-          const spread = (i - (count - 1) / 2) * 0.25;
+          const spread = (i - (count - 1) / 2) * 0.26;
           const a = baseAng + spread;
           pushEnemyBullet({
             x: b.x,
-            y: b.y + 10,
-            vx: Math.cos(a) * 165,
-            vy: Math.sin(a) * 165,
+            y: b.y + 14,
+            vx: Math.cos(a) * 162,
+            vy: Math.sin(a) * 162,
             r: 15,
             reflectable: true
           });
         }
       }
+    } else {
+      // P3: 3-beat climax cycle (0..4.2s meteor wave + escort UFOs | 4.2..7.2s laser + orbs | 7.2..8.4s breather)
+      b.p3Cycle = (b.p3Cycle + dt) % 8.4;
 
+      if (b.p3Cycle < 4.2) {
+        b.shootCd -= dt;
+        if (b.shootCd <= 0) {
+          b.shootCd = 0.88;
+          const waveShift = Math.sin(state.time * 2.4) * 0.22;
+          for (let k = -3; k <= 3; k++) {
+            const ang = Math.PI / 2 + k * 0.23 + waveShift;
+            pushEnemyBullet({
+              x: b.x,
+              y: b.y - 36,
+              vx: Math.cos(ang) * 208,
+              vy: Math.sin(ang) * 208,
+              r: 6.2,
+              reflectable: false,
+              color: '#ff3b5c'
+            });
+          }
+        }
+      } else if (b.p3Cycle >= 4.2 && b.p3Cycle < 7.2) {
+        b.orbCd -= dt;
+        if (b.orbCd <= 0) {
+          b.orbCd = 2.2;
+          const baseAng = Math.atan2(state.player.y - b.y, state.player.x - b.x);
+          for (const off of [-0.22, 0.22]) {
+            pushEnemyBullet({
+              x: b.x,
+              y: b.y - 24,
+              vx: Math.cos(baseAng + off) * 168,
+              vy: Math.sin(baseAng + off) * 168,
+              r: 15,
+              reflectable: true
+            });
+          }
+        }
+      }
+
+      // Escort UFOs in P3 (drop charge crystals when killed!)
+      b.p3SummonCd -= dt;
+      if (b.p3SummonCd <= 0 && state.enemies.length < 3) {
+        b.p3SummonCd = 8.5;
+        createEnemy('ufo', Math.max(52, b.x - 95), b.y + 10, { swayAmp: 34, vy: 76, dropCharge: true });
+        createEnemy('ufo', Math.min(W - 52, b.x + 95), b.y + 10, { swayAmp: -34, vy: 76, dropCharge: true });
+      }
+
+      // P3 single telegraphed tracking laser
+      b.laserTimer -= dt;
+      if (b.laserState === 'idle' && b.laserTimer <= 0 && b.p3Cycle >= 3.8 && b.p3Cycle < 7.0) {
+        b.laserState = 'warn';
+        b.laserTimer = 0.9;
+        b.laserLocked = false;
+        b.laserXs = [state.player.x];
+        global.SoundFX.laserWarn();
+      } else if (b.laserState === 'warn') {
+        if (b.laserTimer > 0.24) {
+          b.laserXs = [state.player.x];
+        } else {
+          b.laserLocked = true;
+        }
+        if (b.laserTimer <= 0) {
+          b.laserState = 'fire';
+          b.laserTimer = 0.54;
+          state.shake = 6;
+          global.SoundFX.laserFire();
+        }
+      } else if (b.laserState === 'fire') {
+        for (const lx of b.laserXs) {
+          if (Math.abs(state.player.x - lx) < 24 && state.player.y > b.y + 60) {
+            damagePlayer();
+          }
+        }
+        if (b.laserTimer <= 0) {
+          b.laserState = 'idle';
+          b.laserTimer = 3.6;
+        }
+      }
+    }
+
+    // Reliable Canton Tower resupply in P2 & P3
+    if (b.phase >= 2) {
       b.cantonDropCd -= dt;
-      if (b.cantonDropCd <= 0 && state.player.cantonTimer <= 1.5) {
+      if (b.cantonDropCd <= 0 && state.player.cantonTimer <= 1.8) {
         b.cantonDropCd = 9.5;
         spawnPickup('canton');
       }
@@ -1323,32 +2064,121 @@
     for (let i = state.enemies.length - 1; i >= 0; i--) {
       const e = state.enemies[i];
       e.age += dt;
-      e.y += e.vy * dt;
-      e.x = Math.max(28, Math.min(W - 28, e.baseX + Math.sin(e.age * e.swayFreq) * e.swayAmp));
       if (e.flash > 0) e.flash -= dt;
 
-      e.shootCd -= dt;
-      if (e.shootCd <= 0 && e.y > 20 && e.y < H * 0.65) {
-        e.shootCd = e.type === 'drone' ? 1.55 : 1.9;
-        const ang = Math.atan2(state.player.y - e.y, state.player.x - e.x);
-        pushEnemyBullet({
-          x: e.x,
-          y: e.y + 16,
-          vx: Math.cos(ang) * 190,
-          vy: Math.sin(ang) * 190,
-          r: e.type === 'drone' ? 12 : 5.5,
-          reflectable: e.type === 'drone'
-        });
+      if (e.type === 'kamikaze') {
+        if (e.aiState === 'enter') {
+          e.y += e.vy * dt;
+          if (e.y >= e.targetY) {
+            e.aiState = 'aim';
+            e.aiTimer = 0.65;
+            e.aimX = state.player.x;
+          }
+        } else if (e.aiState === 'aim') {
+          e.aiTimer -= dt;
+          if (e.aiTimer > 0.2) e.aimX = state.player.x;
+          if (e.aiTimer <= 0) {
+            e.aiState = 'dive';
+            const ang = Math.atan2(state.player.y - e.y, e.aimX - e.x);
+            e.vx = Math.cos(ang) * 340;
+            e.vy = Math.max(240, Math.sin(ang) * 340);
+          }
+        } else {
+          e.x += e.vx * dt;
+          e.y += e.vy * dt;
+        }
+      } else if (e.type === 'sniper') {
+        if (e.aiState === 'enter') {
+          e.y += e.vy * dt;
+          if (e.y >= e.targetY) {
+            e.aiState = 'aim';
+            e.aiTimer = 1.05;
+            e.aimX = state.player.x;
+            global.SoundFX.laserWarn();
+          }
+        } else if (e.aiState === 'aim') {
+          e.aiTimer -= dt;
+          if (e.aiTimer > 0.25) e.aimX = state.player.x;
+          if (e.aiTimer <= 0) {
+            e.aiState = 'fire';
+            e.aiTimer = 0.42;
+            global.SoundFX.laserFire();
+          }
+        } else if (e.aiState === 'fire') {
+          e.aiTimer -= dt;
+          // Narrow sniper beam hit check
+          if (state.player.y > e.y + 12) {
+            const tLine = Math.max(0, Math.min(1, (state.player.y - e.y) / Math.max(1, H - e.y)));
+            const bxAtP = e.x + (e.aimX - e.x) * tLine;
+            if (Math.abs(state.player.x - bxAtP) < 14) {
+              damagePlayer();
+            }
+          }
+          if (e.aiTimer <= 0) {
+            e.shotsLeft--;
+            if (e.shotsLeft > 0) {
+              e.aiState = 'aim';
+              e.aiTimer = 1.5;
+              global.SoundFX.laserWarn();
+            } else {
+              e.aiState = 'leave';
+            }
+          }
+        } else {
+          e.y -= 130 * dt;
+          if (e.y < -60) {
+            state.enemies.splice(i, 1);
+            continue;
+          }
+        }
+      } else {
+        // ufo | drone | shield_ufo
+        e.y += e.vy * dt;
+        e.x = Math.max(28, Math.min(W - 28, e.baseX + Math.sin(e.age * e.swayFreq) * e.swayAmp));
+
+        e.shootCd -= dt;
+        // Fair fire window: never snipe right from top border (y > 48)
+        if (e.shootCd <= 0 && e.y > 48 && e.y < H * 0.64) {
+          if (e.type === 'shield_ufo') {
+            e.shootCd = 1.85;
+            for (let k = -1; k <= 1; k++) {
+              const ang = Math.PI / 2 + k * 0.28;
+              pushEnemyBullet({
+                x: e.x,
+                y: e.y + 18,
+                vx: Math.cos(ang) * 182,
+                vy: Math.sin(ang) * 182,
+                r: 6,
+                reflectable: false,
+                color: '#ff9f1c'
+              });
+            }
+          } else {
+            e.shootCd = e.type === 'drone' ? 1.65 : 2.05;
+            const ang = Math.atan2(state.player.y - e.y, state.player.x - e.x);
+            pushEnemyBullet({
+              x: e.x,
+              y: e.y + 16,
+              vx: Math.cos(ang) * (e.type === 'drone' ? 172 : 188),
+              vy: Math.sin(ang) * (e.type === 'drone' ? 172 : 188),
+              r: e.type === 'drone' ? 13 : 5.5,
+              reflectable: e.type === 'drone'
+            });
+          }
+        }
       }
 
       // Collision with player (CCTV thruster grants enlarged ramming shockwave against minions!)
-      const ramRadius = state.player.cctvTimer > 0 ? 52 : 36;
+      const ramRadius = state.player.cctvTimer > 0 ? 54 : 32;
       if (Math.hypot(e.x - state.player.x, e.y - state.player.y) < ramRadius) {
         if (state.player.cctvTimer > 0) {
-          state.score += Math.round(200 * state.scoreMult);
+          const ramPts = e.type === 'kamikaze' ? 350 : 220;
+          state.score += Math.round(ramPts * state.scoreMult);
+          addUltCharge(4.5);
           state.shake = Math.max(state.shake, 6);
           spawnParticles(e.x, e.y, '#38e8ff', 22, 260);
           spawnParticles(e.x, e.y, '#ffffff', 10, 180);
+          pushFloatText(e.x, e.y - 12, `撞爆 +${Math.round(ramPts * state.scoreMult)}`, '#38e8ff', 13);
         } else {
           damagePlayer();
         }
@@ -1357,12 +2187,20 @@
 
       if (e.hp <= 0) {
         state.enemiesDefeated++;
-        state.score += Math.round((e.type === 'drone' ? 250 : 100) * state.scoreMult);
-        state.player.ultCharge = Math.min(100, state.player.ultCharge + (e.type === 'drone' ? 9 : 4));
+        const pts = e.type === 'shield_ufo' ? 420 : e.type === 'sniper' ? 300 : e.type === 'drone' ? 240 : 110;
+        state.score += Math.round(pts * state.scoreMult);
+        const chargeGain = e.type === 'shield_ufo' ? 8 : e.type === 'drone' || e.type === 'sniper' ? 6.5 : 3.5;
+        addUltCharge(chargeGain);
+        if (e.type === 'shield_ufo') {
+          const dropType = state.player.hp < state.player.maxHp && Math.random() < 0.45 ? 'heal' : 'charge';
+          spawnPickup(dropType, e.x, e.y);
+        } else if (e.dropCharge) {
+          spawnPickup('charge', e.x, e.y);
+        }
         spawnParticles(e.x, e.y, '#38ff8c', 12, 160);
         global.SoundFX.enemyPop();
         state.enemies.splice(i, 1);
-      } else if (e.y > H + 50) {
+      } else if (e.y > H + 60 || e.x < -60 || e.x > W + 60) {
         state.enemies.splice(i, 1);
       }
     }
@@ -1370,22 +2208,64 @@
 
   function updatePickupsAndGates(dt) {
     const p = state.player;
-    const C = global.CopyStore;
 
     for (let i = state.pickups.length - 1; i >= 0; i--) {
       const pk = state.pickups[i];
       pk.y += pk.vy * dt;
-      if (Math.hypot(pk.x - p.x, pk.y - p.y) < 46) {
+
+      // Gentle magnet pull for utility drops (power / charge / heal) so players never miss rewards!
+      const dx = p.x - pk.x;
+      const dy = p.y - pk.y;
+      const dist = Math.hypot(dx, dy);
+      if ((pk.type === 'power' || pk.type === 'charge' || pk.type === 'heal') && dist < 135 && dist > 1) {
+        pk.x += (dx / dist) * 260 * dt;
+        pk.y += (dy / dist) * 260 * dt;
+      }
+
+      if (dist < 48) {
         if (pk.type === 'canton') {
-          p.cantonTimer = 9.0;
+          p.cantonTimer = 9.5;
           p.swingAutoCd = 0.25;
           global.SoundFX.gate();
           spawnDanmakuWave('dm_canton_', { count: 7, hype: 2, interval: 0.19, accentColor: '#38e8ff' });
         } else if (pk.type === 'cctv') {
-          p.cctvTimer = 8.0;
+          p.cctvTimer = 8.5;
           state.shake = 6;
           global.SoundFX.thruster();
           spawnDanmakuWave('dm_cctv_', { count: 7, hype: 2, interval: 0.19, accentColor: '#38e8ff' });
+        } else if (pk.type === 'kiss') {
+          p.kissTimer = 8.5;
+          p.kissPulseCd = 0.25;
+          state.shake = 7;
+          pushShockwave(p.x, p.y, 130, '#ff8fab', 0.4);
+          global.SoundFX.flyingKiss();
+          spawnDanmakuWave('dm_kiss_', { count: 7, hype: 2, interval: 0.19, accentColor: '#ff8fab' });
+        } else if (pk.type === 'power') {
+          if (p.fireLevel < 3) {
+            p.fireLevel++;
+            pushFloatText(p.x, p.y - 44, `🔥 火力突破 Lv${p.fireLevel}!`, '#ffd166', 16);
+          } else {
+            state.score += Math.round(1000 * state.scoreMult);
+            pushFloatText(p.x, p.y - 44, '火力满级 +1000!', '#ffd166', 15);
+          }
+          if (state.pickedGate1 === 'qiuku') {
+            p.shield = Math.min(p.maxShield, p.shield + 1);
+          }
+          addUltCharge(12);
+          global.SoundFX.powerup();
+        } else if (pk.type === 'charge') {
+          addUltCharge(16);
+          pushFloatText(p.x, p.y - 38, '⚡ 神炮充能 +16%', '#38e8ff', 13);
+          global.SoundFX.powerup();
+        } else if (pk.type === 'heal') {
+          if (p.hp < p.maxHp) {
+            p.hp++;
+            pushFloatText(p.x, p.y - 38, '❤️ 回复生命 +1', '#72efdd', 14);
+          } else {
+            state.score += Math.round(600 * state.scoreMult);
+            pushFloatText(p.x, p.y - 38, '满血金星 +600!', '#ffd166', 14);
+          }
+          global.SoundFX.powerup();
         }
         spawnParticles(pk.x, pk.y, '#ffd166', 16, 170);
         state.pickups.splice(i, 1);
@@ -1405,13 +2285,18 @@
         // Lock out sibling gate once chosen
         for (const other of state.gates) other.used = true;
         if (g.type === 'qiuku') {
-          p.speed = 385;
-          p.shield = Math.min(2, p.shield + 1);
+          state.pickedGate1 = 'qiuku';
+          p.speed = 382;
+          p.maxShield = 3;
+          p.shield = Math.min(p.maxShield, p.shield + 1);
+          pushFloatText(p.x, p.y - 44, '🛡️ 秋裤流：丝滑+护盾震波!', '#90e0ef', 15);
           global.SoundFX.gate();
           spawnDanmakuWave('dm_qiuku_', { count: 5, hype: 1, interval: 0.2, accentColor: '#90e0ef' });
         } else if (g.type === 'coin') {
+          state.pickedGate1 = 'coin';
           p.fireLevel = Math.min(3, p.fireLevel + 1);
           state.scoreMult = 1.5;
+          pushFloatText(p.x, p.y - 44, '💰 铜钱流：火力+大招速充!', '#ffd166', 15);
           global.SoundFX.gate();
           spawnDanmakuWave('dm_coin_', { count: 5, hype: 1, interval: 0.2, accentColor: '#ffd166' });
         } else if (g.type === 'lujiazui') {
@@ -1435,46 +2320,136 @@
       b.y += b.vy * dt;
       let hit = false;
 
-      for (const e of state.enemies) {
-        if (Math.abs(b.x - e.x) < e.w * 0.55 + b.r && Math.abs(b.y - e.y) < e.h * 0.55 + b.r) {
-          e.hp -= b.damage;
-          e.flash = 0.08;
-          if (b.kind !== 'opener') hit = true;
-          spawnParticles(b.x, b.y, b.kind === 'opener' ? '#72efdd' : b.kind === 'peach' ? '#ff8fab' : '#ffffff', 5, 110);
-          if (hit) break;
-        }
-      }
-
-      if (!hit && state.boss && state.boss.y >= state.boss.targetY - 20) {
-        const bs = state.boss;
-        if (Math.abs(b.x - bs.x) < bs.w * 0.48 + b.r && Math.abs(b.y - bs.y) < bs.h * 0.48 + b.r) {
-          bs.hp -= b.damage;
-          bs.flash = 0.08;
-          hit = true;
-          if (b.kind === 'homerun') {
-            state.shake = 9;
-            spawnParticles(b.x, b.y, '#38e8ff', 20, 220);
-          } else {
-            spawnParticles(b.x, b.y, b.kind === 'peach' ? '#ff8fab' : '#ffffff', 3, 70);
+      // Flying Kiss giant heart also clears normal enemy bullets in its path!
+      if (b.kind === 'kiss_heart') {
+        for (let k = state.enemyBullets.length - 1; k >= 0; k--) {
+          const eb = state.enemyBullets[k];
+          if (!eb.reflectable && Math.hypot(eb.x - b.x, eb.y - b.y) < b.r + eb.r + 8) {
+            state.enemyBullets.splice(k, 1);
+            spawnParticles(eb.x, eb.y, '#ff8fab', 3, 95);
           }
         }
       }
 
-      if (hit || b.y < -30 || b.x < -30 || b.x > W + 30) {
+      for (const e of state.enemies) {
+        if (b.hitIds && b.hitIds.has(e)) continue;
+        if (Math.abs(b.x - e.x) < e.w * 0.55 + b.r && Math.abs(b.y - e.y) < e.h * 0.55 + b.r) {
+          const heavyBreak = b.kind === 'opener' || b.kind === 'homerun' || b.kind === 'perfect_homerun' || b.kind === 'kiss_heart';
+          if (e.shieldHp > 0) {
+            if (heavyBreak) {
+              e.shieldHp = 0;
+              e.hp -= b.damage * 0.7;
+              pushFloatText(e.x, e.y - 18, '破盾!', '#38e8ff', 13);
+            } else {
+              e.shieldHp = Math.max(0, e.shieldHp - b.damage * 0.65);
+            }
+          } else {
+            e.hp -= b.damage;
+          }
+          e.flash = 0.08;
+          spawnParticles(
+            b.x,
+            b.y,
+            b.kind === 'opener' ? '#72efdd' : b.kind === 'kiss_heart' || b.kind === 'peach' ? '#ff8fab' : '#ffffff',
+            5,
+            110
+          );
+          if (b.kind === 'opener' || b.kind === 'kiss_heart') {
+            if (!b.hitIds) b.hitIds = new Set();
+            b.hitIds.add(e);
+          } else if (b.pierce && b.pierce > 0) {
+            b.pierce--;
+            if (!b.hitIds) b.hitIds = new Set();
+            b.hitIds.add(e);
+          } else {
+            hit = true;
+            break;
+          }
+        }
+      }
+
+      // Hit Mini-Boss
+      if (!hit && state.miniBoss && state.miniBoss.y >= state.miniBoss.targetY - 20) {
+        const mb = state.miniBoss;
+        if (Math.abs(b.x - mb.x) < mb.w * 0.48 + b.r && Math.abs(b.y - mb.y) < mb.h * 0.5 + b.r) {
+          const mult = mb.vulnerableTimer > 0 ? 1.25 : 1.0;
+          mb.hp -= b.damage * mult;
+          mb.flash = 0.08;
+          if (b.kind === 'opener') {
+            mb.vulnerableTimer = 4.5;
+            pushFloatText(mb.x, mb.y - 26, '破防 +25%!', '#72efdd', 14);
+          }
+          hit = true;
+          spawnParticles(b.x, b.y, b.kind === 'homerun' || b.kind === 'perfect_homerun' ? '#38e8ff' : '#ffd166', 8, 150);
+        }
+      }
+
+      // Hit Main Boss
+      if (!hit && state.boss && state.boss.y >= state.boss.targetY - 20) {
+        const bs = state.boss;
+        if (Math.abs(b.x - bs.x) < bs.w * 0.48 + b.r && Math.abs(b.y - bs.y) < bs.h * 0.48 + b.r) {
+          if (bs.phaseInvuln <= 0) {
+            const mult = (bs.vulnerableTimer > 0 ? 1.25 : 1.0) * (bs.stunTimer > 0 ? 1.35 : 1.0);
+            bs.hp -= b.damage * mult;
+            bs.flash = 0.08;
+            if (b.kind === 'opener') {
+              bs.vulnerableTimer = 4.5;
+              pushFloatText(bs.x, bs.y - 36, '开瓶破防 +25%!', '#72efdd', 15);
+            }
+            if (b.kind === 'homerun' || b.kind === 'perfect_homerun') {
+              state.shake = b.kind === 'perfect_homerun' ? 12 : 9;
+              spawnParticles(b.x, b.y, b.kind === 'perfect_homerun' ? '#ffd166' : '#38e8ff', 22, 240);
+              // In Boss P2, landing 2 reflected orbs stuns the tentacle turret!
+              if (bs.phase === 2 && bs.stunTimer <= 0) {
+                bs.p2ParryHits++;
+                if (bs.p2ParryHits >= 2) {
+                  bs.p2ParryHits = 0;
+                  bs.stunTimer = 2.2;
+                  clearNormalEnemyBullets(bs.x, bs.y, 260, '#ffd166', 25);
+                  pushShockwave(bs.x, bs.y, 190, '#ffd166', 0.45);
+                  pushFloatText(bs.x, bs.y - 24, '⚡ 触手打断！破防 2.2s!', '#ffd166', 16);
+                  global.SoundFX.perfectParry();
+                }
+              }
+            } else {
+              spawnParticles(b.x, b.y, b.kind === 'peach' || b.kind === 'kiss_heart' ? '#ff8fab' : '#ffffff', 3, 75);
+            }
+          }
+          hit = true;
+        }
+      }
+
+      if (hit || b.y < -40 || b.x < -40 || b.x > W + 40) {
         state.playerBullets.splice(i, 1);
       }
     }
 
-    // Enemy bullets
+    // Enemy bullets (fair 11px core hitbox + Graze reward ring!)
+    const p = state.player;
+    const grazeOuter = state.pickedGate1 === 'qiuku' ? 42 : 33;
     for (let i = state.enemyBullets.length - 1; i >= 0; i--) {
       const b = state.enemyBullets[i];
       b.x += b.vx * dt;
       b.y += b.vy * dt;
 
-      if (Math.hypot(b.x - state.player.x, b.y - state.player.y) < b.r + 16) {
+      const dist = Math.hypot(b.x - p.x, b.y - p.y);
+      if (dist < b.r + 11) {
         state.enemyBullets.splice(i, 1);
         damagePlayer();
         continue;
+      }
+
+      if (!b.grazed && dist < b.r + grazeOuter) {
+        b.grazed = true;
+        state.grazeCount++;
+        const grazeUlt = state.pickedGate1 === 'qiuku' ? 1.8 : 1.2;
+        addUltCharge(grazeUlt);
+        state.score += Math.round(25 * state.scoreMult);
+        spawnParticles((p.x + b.x) / 2, (p.y + b.y) / 2, '#fff3b0', 3, 95);
+        global.SoundFX.graze();
+        if (state.grazeCount % 5 === 0) {
+          pushFloatText(p.x, p.y - 34, `擦弹 ×${state.grazeCount}!`, '#fff3b0', 12);
+        }
       }
 
       if (b.y > H + 40 || b.y < -40 || b.x < -40 || b.x > W + 40) {
@@ -2094,53 +3069,183 @@
       ctx.restore();
     }
 
-    // Boss laser warning / beam
+    // Boss laser warnings / beams (supports twin P1 lasers + crisp lock indicator!)
     if (state.boss && state.boss.laserState !== 'idle') {
       const b = state.boss;
-      if (b.laserState === 'warn') {
-        ctx.save();
-        ctx.strokeStyle = 'rgba(255, 59, 92, 0.85)';
-        ctx.lineWidth = 3;
-        ctx.setLineDash([10, 8]);
-        ctx.beginPath();
-        ctx.moveTo(b.laserX, b.y + 80);
-        ctx.lineTo(b.laserX, H);
-        ctx.stroke();
-        ctx.restore();
-      } else if (b.laserState === 'fire') {
-        ctx.fillStyle = 'rgba(199, 125, 255, 0.85)';
-        ctx.fillRect(b.laserX - 24, b.y + 80, 48, H - b.y);
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(b.laserX - 10, b.y + 80, 20, H - b.y);
+      const beamTopY = b.y + 75;
+      for (const lx of b.laserXs || []) {
+        if (b.laserState === 'warn') {
+          ctx.save();
+          const pulseW = b.laserLocked ? 5 : 2.5;
+          ctx.strokeStyle = b.laserLocked ? 'rgba(255, 230, 0, 0.95)' : 'rgba(255, 59, 92, 0.85)';
+          ctx.lineWidth = pulseW;
+          ctx.setLineDash(b.laserLocked ? [] : [10, 8]);
+          ctx.beginPath();
+          ctx.moveTo(lx, beamTopY);
+          ctx.lineTo(lx, H);
+          ctx.stroke();
+          ctx.fillStyle = b.laserLocked ? 'rgba(255, 230, 0, 0.14)' : 'rgba(255, 59, 92, 0.08)';
+          ctx.fillRect(lx - 22, beamTopY, 44, H - beamTopY);
+          ctx.restore();
+        } else if (b.laserState === 'fire') {
+          ctx.fillStyle = 'rgba(199, 125, 255, 0.86)';
+          ctx.fillRect(lx - 23, beamTopY, 46, H - beamTopY);
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(lx - 9, beamTopY, 18, H - beamTopY);
+        }
       }
     }
 
-    // Boss
+    // Mini-Boss twin wing lasers
+    if (state.miniBoss && state.miniBoss.laserState !== 'idle') {
+      const mb = state.miniBoss;
+      const topY = mb.y + 26;
+      for (const lx of [mb.laserX1, mb.laserX2]) {
+        if (mb.laserState === 'warn') {
+          ctx.save();
+          ctx.strokeStyle = mb.laserLocked ? 'rgba(255, 230, 0, 0.95)' : 'rgba(255, 59, 92, 0.85)';
+          ctx.lineWidth = mb.laserLocked ? 4 : 2.5;
+          ctx.setLineDash(mb.laserLocked ? [] : [8, 7]);
+          ctx.beginPath();
+          ctx.moveTo(lx, topY);
+          ctx.lineTo(lx, H);
+          ctx.stroke();
+          ctx.restore();
+        } else if (mb.laserState === 'fire') {
+          ctx.fillStyle = 'rgba(255, 59, 92, 0.85)';
+          ctx.fillRect(lx - 18, topY, 36, H - topY);
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(lx - 7, topY, 14, H - topY);
+        }
+      }
+    }
+
+    // Sniper & Kamikaze telegraphs (drawn behind enemies so players can read & dodge cleanly!)
+    for (const e of state.enemies) {
+      if (e.type === 'kamikaze' && e.aiState === 'aim') {
+        ctx.save();
+        ctx.strokeStyle = e.aiTimer < 0.2 ? 'rgba(255, 230, 0, 0.92)' : 'rgba(255, 89, 94, 0.72)';
+        ctx.lineWidth = 2.5;
+        ctx.setLineDash([7, 6]);
+        ctx.beginPath();
+        ctx.moveTo(e.x, e.y + 18);
+        ctx.lineTo(e.aimX, H);
+        ctx.stroke();
+        ctx.restore();
+      } else if (e.type === 'sniper' && (e.aiState === 'aim' || e.aiState === 'fire')) {
+        ctx.save();
+        if (e.aiState === 'aim') {
+          ctx.strokeStyle = e.aiTimer < 0.25 ? 'rgba(255, 230, 0, 0.95)' : 'rgba(255, 59, 92, 0.82)';
+          ctx.lineWidth = e.aiTimer < 0.25 ? 3.5 : 2;
+          ctx.setLineDash(e.aiTimer < 0.25 ? [] : [8, 6]);
+          ctx.beginPath();
+          ctx.moveTo(e.x, e.y + 18);
+          ctx.lineTo(e.aimX, H);
+          ctx.stroke();
+        } else {
+          ctx.strokeStyle = 'rgba(76, 201, 240, 0.85)';
+          ctx.lineWidth = 22;
+          ctx.beginPath();
+          ctx.moveTo(e.x, e.y + 18);
+          ctx.lineTo(e.aimX, H);
+          ctx.stroke();
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 8;
+          ctx.beginPath();
+          ctx.moveTo(e.x, e.y + 18);
+          ctx.lineTo(e.aimX, H);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+    }
+
+    // Mini-Boss
+    if (state.miniBoss) {
+      const mb = state.miniBoss;
+      S.drawSprite(ctx, 'enemy_miniboss', mb.x - mb.w / 2, mb.y - mb.h / 2, mb.w, mb.h, {
+        time: state.time,
+        flash: mb.flash > 0
+      });
+    }
+
+    // Boss (passes phase / stun / vulnerable flags so component destruction shows visually!)
     if (state.boss) {
       const b = state.boss;
       S.drawSprite(ctx, 'boss_pearl_alien', b.x - b.w / 2, b.y - b.h / 2, b.w, b.h, {
         time: state.time,
-        flash: b.flash > 0
+        flash: b.flash > 0,
+        bossPhase: b.phase,
+        stunned: b.stunTimer > 0,
+        vulnerable: b.vulnerableTimer > 0
       });
     }
 
     // Enemies
     for (const e of state.enemies) {
-      S.drawSprite(ctx, e.type === 'drone' ? 'enemy_drone' : 'enemy_ufo', e.x - e.w / 2, e.y - e.h / 2, e.w, e.h, {
+      const eSprite =
+        e.type === 'drone'
+          ? 'enemy_drone'
+          : e.type === 'kamikaze'
+            ? 'enemy_kamikaze'
+            : e.type === 'sniper'
+              ? 'enemy_sniper'
+              : e.type === 'shield_ufo'
+                ? 'enemy_shield'
+                : 'enemy_ufo';
+      S.drawSprite(ctx, eSprite, e.x - e.w / 2, e.y - e.h / 2, e.w, e.h, {
         time: state.time,
         flash: e.flash > 0
       });
+      // Hexagonal shield ring for shielded elites
+      if (e.shieldHp > 0) {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(56, 232, 255, 0.9)';
+        ctx.fillStyle = 'rgba(56, 232, 255, 0.16)';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        const sr = Math.max(e.w, e.h) * 0.62;
+        for (let k = 0; k < 6; k++) {
+          const a = state.time * 1.6 + (k * Math.PI) / 3;
+          const hx = e.x + Math.cos(a) * sr;
+          const hy = e.y + Math.sin(a) * sr;
+          if (k === 0) ctx.moveTo(hx, hy);
+          else ctx.lineTo(hx, hy);
+        }
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+      // Compact HP bar for elite enemies once damaged
+      if (e.maxHp >= 30 && (e.hp < e.maxHp || e.shieldHp < e.maxShieldHp)) {
+        const bw = 42;
+        ctx.fillStyle = 'rgba(0,0,0,0.6)';
+        ctx.fillRect(e.x - bw / 2, e.y - e.h / 2 - 9, bw, 4);
+        ctx.fillStyle = e.shieldHp > 0 ? '#38e8ff' : '#ff4d6d';
+        const pct = e.shieldHp > 0 ? e.shieldHp / e.maxShieldHp : Math.max(0, e.hp / e.maxHp);
+        ctx.fillRect(e.x - bw / 2, e.y - e.h / 2 - 9, bw * pct, 4);
+      }
     }
 
     // Pickups
+    const pickupSprites = {
+      canton: 'prop_canton_tower',
+      cctv: 'prop_cctv_thruster',
+      kiss: 'prop_flying_kiss',
+      power: 'pickup_power',
+      charge: 'pickup_charge',
+      heal: 'pickup_heal'
+    };
     for (const pk of state.pickups) {
-      const spriteId = pk.type === 'canton' ? 'prop_canton_tower' : 'prop_cctv_thruster';
+      const spriteId = pickupSprites[pk.type] || 'prop_canton_tower';
       const bob = Math.sin(state.time * 6) * 4;
+      const isMajor = pk.type === 'canton' || pk.type === 'cctv' || pk.type === 'kiss';
       ctx.save();
-      ctx.strokeStyle = 'rgba(255, 209, 102, 0.75)';
-      ctx.lineWidth = 2;
+      ctx.strokeStyle = pk.type === 'kiss' ? 'rgba(255, 143, 171, 0.9)' : isMajor ? 'rgba(255, 209, 102, 0.8)' : 'rgba(114, 239, 221, 0.78)';
+      ctx.lineWidth = isMajor ? 2.5 : 2;
       ctx.beginPath();
-      ctx.arc(pk.x, pk.y + bob, 40, 0, Math.PI * 2);
+      ctx.arc(pk.x, pk.y + bob, isMajor ? 42 : 26, 0, Math.PI * 2);
       ctx.stroke();
       S.drawSprite(ctx, spriteId, pk.x - pk.w / 2, pk.y - pk.h / 2 + bob, pk.w, pk.h, { time: state.time });
       ctx.restore();
@@ -2170,12 +3275,30 @@
       S.drawSprite(ctx, 'prop_guangxi_cannon', cx - 58, cy - 46, 116, 92, { time: state.time });
     }
 
-    // Player bullets (Snowballs / Peaches / Reflected Homerun Orbs / SWFC Bottle Opener)
+    // Player bullets (Snowballs / Peaches / Reflected Homerun Orbs / SWFC Bottle Opener / Flying Kiss Hearts)
     for (const b of state.playerBullets) {
       if (b.kind === 'opener') {
         S.drawSprite(ctx, 'prop_lujiazui_opener', b.x - 28, b.y - 68, 56, 136, { time: state.time });
-      } else if (b.kind === 'homerun') {
-        ctx.fillStyle = '#38e8ff';
+      } else if (b.kind === 'kiss_heart') {
+        ctx.save();
+        ctx.translate(b.x, b.y);
+        ctx.fillStyle = 'rgba(255, 77, 109, 0.28)';
+        ctx.beginPath();
+        ctx.arc(0, 0, b.r + 8, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#ff4d6d';
+        ctx.strokeStyle = '#ffe5ec';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.moveTo(0, b.r * 0.85);
+        ctx.bezierCurveTo(-b.r * 1.25, b.r * 0.1, -b.r * 1.1, -b.r * 0.95, 0, -b.r * 0.3);
+        ctx.bezierCurveTo(b.r * 1.1, -b.r * 0.95, b.r * 1.25, b.r * 0.1, 0, b.r * 0.85);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      } else if (b.kind === 'homerun' || b.kind === 'perfect_homerun') {
+        ctx.fillStyle = b.kind === 'perfect_homerun' ? '#ffd166' : '#38e8ff';
         ctx.beginPath();
         ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
         ctx.fill();
@@ -2203,18 +3326,18 @@
         S.drawLabel(ctx, '弹', b.x, b.y, '#ffffff', 11);
         ctx.restore();
       } else {
-        ctx.fillStyle = '#ff4d6d';
+        ctx.fillStyle = b.color || '#ff4d6d';
         ctx.beginPath();
         ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
         ctx.fill();
-        ctx.fillStyle = '#ffd166';
+        ctx.fillStyle = '#fff3b0';
         ctx.beginPath();
         ctx.arc(b.x, b.y, b.r * 0.45, 0, Math.PI * 2);
         ctx.fill();
       }
     }
 
-    // Player + Fulushou 3 orbiting wingmen + Guangzhou Tower bat
+    // Player + Fulushou 3 orbiting wingmen + Chongqing Flying Kiss + Guangzhou Tower bat
     if (p) {
       // CCTV Big Pants supersonic wind streaks across the whole viewport!
       if (p.cctvTimer > 0) {
@@ -2247,6 +3370,51 @@
         }
       }
 
+      // Chongqing "Flying Kiss" whirlwind ring & rotating twin statues around Snowman!
+      if (p.kissTimer > 0) {
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        // Pink whirlwind sweep aura (90px radius)
+        ctx.strokeStyle = 'rgba(255, 143, 171, 0.72)';
+        ctx.lineWidth = 3.5;
+        ctx.beginPath();
+        ctx.arc(0, 0, 88, state.time * 7, state.time * 7 + Math.PI * 1.45);
+        ctx.stroke();
+        ctx.strokeStyle = 'rgba(56, 232, 255, 0.65)';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(0, 0, 76, -state.time * 8, -state.time * 8 + Math.PI * 1.3);
+        ctx.stroke();
+
+        // Rotating twin statue arms (or real cutout if prop_flying_kiss.png is later added)
+        ctx.rotate(state.time * 6.5);
+        if (S.hasImage('prop_flying_kiss')) {
+          S.drawSprite(ctx, 'prop_flying_kiss', -68, -68, 136, 136, { time: state.time });
+        } else {
+          // Left crimson statue arm
+          ctx.fillStyle = '#e63946';
+          ctx.strokeStyle = '#ffd166';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.roundRect(-84, -14, 42, 28, 8);
+          ctx.fill();
+          ctx.stroke();
+          // Right cyan fairy statue arm
+          ctx.fillStyle = '#00b4d8';
+          ctx.beginPath();
+          ctx.roundRect(42, -14, 42, 28, 8);
+          ctx.fill();
+          ctx.stroke();
+          // Glowing sky-cabins at both tips
+          ctx.fillStyle = '#ff8fab';
+          ctx.beginPath();
+          ctx.arc(-84, 0, 10, 0, Math.PI * 2);
+          ctx.arc(84, 0, 10, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
       // Fulushou 3 orbiting wingmen (sliced real-photo 福 / 禄 / 寿 gods!)
       if (p.fulushouTimer > 0) {
         const wingIds = ['prop_fulushou_fu', 'prop_fulushou_lu', 'prop_fulushou_shou'];
@@ -2257,7 +3425,7 @@
           const oy = p.y + Math.sin(ang) * 46;
           const spId = S.hasImage(wingIds[k]) ? wingIds[k] : 'prop_fulushou';
           ctx.save();
-          ctx.fillStyle = 'rgba(255, 209, 102, 0.24)';
+          ctx.fillStyle = k === 0 && p.fuBlockCd <= 0 ? 'rgba(255, 209, 102, 0.34)' : 'rgba(255, 209, 102, 0.2)';
           ctx.beginPath();
           ctx.arc(ox, oy, 26, 0, Math.PI * 2);
           ctx.fill();
@@ -2266,9 +3434,9 @@
         }
       }
 
-      // Shield ring
+      // Shield ring (cyan tint for Suzhou Qiuku shockwave shield!)
       if (p.shield > 0) {
-        ctx.strokeStyle = 'rgba(255, 209, 102, 0.85)';
+        ctx.strokeStyle = state.pickedGate1 === 'qiuku' ? 'rgba(144, 224, 239, 0.9)' : 'rgba(255, 209, 102, 0.85)';
         ctx.lineWidth = 3;
         ctx.beginPath();
         ctx.arc(p.x, p.y, 40, 0, Math.PI * 2);
@@ -2300,12 +3468,12 @@
 
       // CCTV "Big Pants" twin-jet thruster + supersonic shock-cone strapped behind Snowman!
       if (p.cctvTimer > 0) {
-        // Mach shock-cone glow ahead of Snowman
+        // Mach shock-cone glow ahead of Snowman (brightens when sonic bullet-shatter shield is active!)
         ctx.save();
-        ctx.strokeStyle = 'rgba(56, 232, 255, 0.88)';
-        ctx.lineWidth = 3.5;
+        ctx.strokeStyle = p.sonicActive ? '#ffffff' : 'rgba(56, 232, 255, 0.72)';
+        ctx.lineWidth = p.sonicActive ? 5 : 3;
         ctx.beginPath();
-        ctx.arc(0, -10, 44 + Math.sin(state.time * 24) * 3, Math.PI * 1.12, Math.PI * 1.88);
+        ctx.arc(0, -10, 46 + Math.sin(state.time * 24) * 3, Math.PI * 1.08, Math.PI * 1.92);
         ctx.stroke();
         ctx.restore();
 
@@ -2340,6 +3508,17 @@
       S.drawSprite(ctx, 'player_snowman', -p.w / 2, -p.h / 2, p.w, p.h, { time: state.time, cape: true });
       ctx.restore();
 
+      // Subtle core hitbox indicator dot so no-hit runners can read graze margins clearly!
+      ctx.save();
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
+      ctx.strokeStyle = state.damageTaken === 0 ? '#ffd166' : '#38e8ff';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 4.2 + Math.sin(state.time * 10) * 0.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+
       // Guangzhou Tower Baseball Bat!
       if (p.cantonTimer > 0) {
         const swingProg = p.swingAnim > 0 ? 1 - p.swingAnim / 0.28 : 0;
@@ -2347,10 +3526,10 @@
 
         if (p.swingAnim > 0) {
           ctx.save();
-          ctx.strokeStyle = 'rgba(56, 232, 255, 0.7)';
+          ctx.strokeStyle = 'rgba(56, 232, 255, 0.72)';
           ctx.lineWidth = 14;
           ctx.beginPath();
-          ctx.arc(p.x, p.y - 24, 96, -Math.PI * 0.92, -Math.PI * 0.08);
+          ctx.arc(p.x, p.y - 24, 98, -Math.PI * 0.94, -Math.PI * 0.06);
           ctx.stroke();
           ctx.restore();
         }
@@ -2361,6 +3540,21 @@
         S.drawSprite(ctx, 'prop_canton_tower', -18, -126, 36, 130, { time: state.time });
         ctx.restore();
       }
+    }
+
+    // Shockwaves
+    if (state.shockwaves.length) {
+      ctx.save();
+      for (const sw of state.shockwaves) {
+        const alpha = Math.max(0, sw.life / sw.maxLife);
+        ctx.globalAlpha = alpha * 0.85;
+        ctx.strokeStyle = sw.color;
+        ctx.lineWidth = 4 * alpha + 1;
+        ctx.beginPath();
+        ctx.arc(sw.x, sw.y, sw.r, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.restore();
     }
 
     // Particles
@@ -2376,6 +3570,24 @@
       ctx.restore();
     }
 
+    // Floating combat callouts (Perfect Parry, Armor Break, Graze, Level Up, etc.)
+    if (state.floatTexts.length) {
+      ctx.save();
+      for (const ft of state.floatTexts) {
+        ctx.globalAlpha = Math.min(1, (ft.life / ft.maxLife) * 1.6);
+        S.drawLabel(ctx, ft.text, ft.x, ft.y, ft.color, ft.size);
+      }
+      ctx.restore();
+    }
+
+    // Dramatic white flash on Boss phase break / kill shot
+    if (state.whiteFlash > 0) {
+      ctx.save();
+      ctx.fillStyle = `rgba(255, 255, 255, ${Math.min(0.85, state.whiteFlash)})`;
+      ctx.fillRect(-20, -20, W + 40, H + 40);
+      ctx.restore();
+    }
+
     drawHUD();
   }
 
@@ -2387,7 +3599,7 @@
     ctx.save();
     ctx.fillStyle = 'rgba(10, 15, 34, 0.72)';
     ctx.beginPath();
-    ctx.roundRect(10, 10, 210, 52, 12);
+    ctx.roundRect(10, 10, 232, 52, 12);
     ctx.fill();
 
     let hearts = '';
@@ -2401,14 +3613,19 @@
     ctx.fillText(`得分 ${state.score}  |  本垒打 ${state.homeruns}${noHitTag}`, 20, 50);
     ctx.restore();
 
-    // Active buff chips
+    // Active buff & build chips
     let buffY = 74;
+    if (state.mode === 'BOSS' || state.miniBoss) buffY = 102;
     if (p.cantonTimer > 0) {
       S.drawLabel(ctx, `🗼 广州塔弹反 ${p.cantonTimer.toFixed(1)}s`, 84, buffY, '#38e8ff', 12);
       buffY += 18;
     }
+    if (p.kissTimer > 0) {
+      S.drawLabel(ctx, `💋 飞天之吻旋风 ${p.kissTimer.toFixed(1)}s`, 92, buffY, '#ff8fab', 12);
+      buffY += 18;
+    }
     if (p.fulushouTimer > 0) {
-      S.drawLabel(ctx, `🍑 福禄寿(寿桃) ${p.fulushouTimer.toFixed(1)}s`, 88, buffY, '#ff8fab', 12);
+      S.drawLabel(ctx, `🍑 福禄寿护体 ${p.fulushouTimer.toFixed(1)}s`, 88, buffY, '#ffd166', 12);
       buffY += 18;
     }
     if (p.lujiazuiTimer > 0) {
@@ -2416,28 +3633,72 @@
       buffY += 18;
     }
     if (p.cctvTimer > 0) {
-      S.drawLabel(ctx, `🚀 大裤衩超音速(高惯性!) ${p.cctvTimer.toFixed(1)}s`, 114, buffY, '#38e8ff', 12);
+      const sonicTag = p.sonicActive ? '音爆护盾!' : '漂移加速';
+      S.drawLabel(ctx, `🚀 大裤衩(${sonicTag}) ${p.cctvTimer.toFixed(1)}s`, 112, buffY, '#38e8ff', 12);
+      buffY += 18;
+    }
+    if (p.fireLevel >= 2) {
+      const buildTag = state.pickedGate1 === 'coin' ? '铜钱流' : state.pickedGate1 === 'qiuku' ? '秋裤流' : '火力';
+      S.drawLabel(ctx, `🔥 ${buildTag} Lv${p.fireLevel}`, 66, buffY, '#ffd166', 11);
     }
 
-    // Ascent progress bar or Boss HP bar
+    // Mini-Boss HP bar during mid-stage climax
+    if (state.mode === 'ASCENT' && state.miniBoss) {
+      const mb = state.miniBoss;
+      const pct = Math.max(0, mb.hp / mb.maxHp);
+      ctx.fillStyle = 'rgba(10, 15, 34, 0.8)';
+      ctx.beginPath();
+      ctx.roundRect(16, 68, W - 32, 22, 8);
+      ctx.fill();
+      ctx.fillStyle = '#ff4d6d';
+      ctx.beginPath();
+      ctx.roundRect(20, 71, (W - 40) * pct, 16, 6);
+      ctx.fill();
+      S.drawLabel(ctx, '外星巡逻母舰 (击破掉火力核心)', W / 2, 79, '#ffffff', 11);
+    }
+
+    // Ascent progress bar with milestone ticks OR Main Boss HP bar
     if (state.mode === 'ASCENT') {
       const pct = Math.min(1, state.ascentTime / state.ascentDuration);
-      ctx.fillStyle = 'rgba(255,255,255,0.16)';
-      ctx.fillRect(10, H - 18, W - 20, 6);
+      const barX = 14;
+      const barW = W - 28;
+      const barY = H - 20;
+      ctx.fillStyle = 'rgba(255,255,255,0.18)';
+      ctx.fillRect(barX, barY, barW, 6);
       ctx.fillStyle = '#38e8ff';
-      ctx.fillRect(10, H - 18, (W - 20) * pct, 6);
+      ctx.fillRect(barX, barY, barW * pct, 6);
+
+      // Milestone ticks: Gate1 (21s), MiniBoss (51.5s), Gate2 (56.5s), FlyingKiss (73.2s)
+      const ticks = [
+        { t: 21.0, c: '#ffd166' },
+        { t: 51.5, c: '#ff4d6d' },
+        { t: 56.5, c: '#72efdd' },
+        { t: 73.2, c: '#ff8fab' }
+      ];
+      for (const tk of ticks) {
+        const tx = barX + (tk.t / state.ascentDuration) * barW;
+        ctx.fillStyle = state.ascentTime >= tk.t ? '#ffffff' : tk.c;
+        ctx.beginPath();
+        ctx.arc(tx, barY + 3, 3.8, 0, Math.PI * 2);
+        ctx.fill();
+      }
     } else if (state.mode === 'BOSS' && state.boss) {
       const b = state.boss;
       const pct = Math.max(0, b.hp / b.maxHp);
-      ctx.fillStyle = 'rgba(10, 15, 34, 0.8)';
+      ctx.fillStyle = 'rgba(10, 15, 34, 0.82)';
       ctx.beginPath();
       ctx.roundRect(16, 68, W - 32, 24, 8);
       ctx.fill();
-      ctx.fillStyle = b.phase === 3 ? '#ff3b5c' : b.phase === 2 ? '#c77dff' : '#ff7b47';
+      ctx.fillStyle = b.stunTimer > 0 ? '#ffd166' : b.phase === 3 ? '#ff3b5c' : b.phase === 2 ? '#c77dff' : '#ff7b47';
       ctx.beginPath();
       ctx.roundRect(20, 72, (W - 40) * pct, 16, 6);
       ctx.fill();
-      S.drawLabel(ctx, `星际东方明珠 P${b.phase}/3`, W / 2, 80, '#ffffff', 11);
+      // Phase threshold ticks at 33% & 66%
+      ctx.fillStyle = 'rgba(10, 15, 34, 0.8)';
+      ctx.fillRect(20 + (W - 40) * 0.33, 72, 2, 16);
+      ctx.fillRect(20 + (W - 40) * 0.66, 72, 2, 16);
+      const statusSuffix = b.stunTimer > 0 ? ' · 破防眩晕!' : b.vulnerableTimer > 0 ? ' · 易伤!' : '';
+      S.drawLabel(ctx, `星际东方明珠 P${b.phase}/3${statusSuffix}`, W / 2, 80, '#ffffff', 11);
     }
 
     // Support Banner
@@ -2591,7 +3852,7 @@
         finishIntro();
       } else if (state.mode === 'ASCENT' || state.mode === 'BOSS') {
         e.preventDefault();
-        triggerSwing();
+        triggerSwing(true);
       }
     } else if (e.code === 'KeyK') {
       triggerUlt();
@@ -2640,6 +3901,13 @@
     if (action === 'canton') spawnPickup('canton', state.player.x, 120);
     if (action === 'gates2') spawnTrioGates();
     if (action === 'cctv') spawnPickup('cctv', state.player.x, 120);
+    if (action === 'kiss') spawnPickup('kiss', state.player.x, 120);
+    if (action === 'miniboss') {
+      state.mode = 'ASCENT';
+      state.ascentTime = 51.5;
+      state.scriptFlags.miniboss1 = true;
+      spawnMiniBoss();
+    }
     if (action === 'ult') {
       state.player.ultCharge = 100;
       triggerUlt();
