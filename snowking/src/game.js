@@ -106,6 +106,8 @@
     bannerQueue: [], // queued banners so newer toasts never overwrite active ones
     danmaku: [], // active right-to-left scrolling comments
     danmakuQueue: [], // staggered pending comments { text, color, size, delay }
+    danmakuBags: {}, // non-repeating shuffle bags per prefix so repeated props always show fresh comments
+    propCounts: {}, // occurrence counter per landmark prop for fresh repeat danmaku
     particles: [],
     floatTexts: [],
     shockwaves: [],
@@ -119,6 +121,7 @@
     miniBoss: null,
     boss: null,
     cannon: null, // { state: 'charge'|'fire', timer }
+    kissEvent: null, // Chongqing Flying Kiss two-arm clamp sequence { phase, timer, kissed, targetX, targetY, isRepeat }
     scriptFlags: {},
     spawnTimer: 0,
     endCardShown: false
@@ -149,6 +152,8 @@
     state.bannerQueue = [];
     state.danmaku = [];
     state.danmakuQueue = [];
+    state.danmakuBags = {};
+    state.propCounts = {};
     state.particles = [];
     state.floatTexts = [];
     state.shockwaves = [];
@@ -161,6 +166,7 @@
     state.miniBoss = null;
     state.boss = null;
     state.cannon = null;
+    state.kissEvent = null;
     state.scriptFlags = {};
     state.spawnTimer = 0.8;
     state.endCardShown = false;
@@ -296,15 +302,34 @@
     return copy;
   }
 
+  function drawFromDanmakuBag(prefix, count) {
+    const C = global.CopyStore;
+    const pool = C.getList(prefix);
+    if (!pool.length) return [];
+    const want = Math.min(count || pool.length, pool.length);
+    const out = [];
+    for (let i = 0; i < want; i++) {
+      if (!state.danmakuBags[prefix] || state.danmakuBags[prefix].length === 0) {
+        state.danmakuBags[prefix] = shuffleArray(pool);
+      }
+      const next = state.danmakuBags[prefix].pop();
+      if (next && !out.includes(next)) {
+        out.push(next);
+      }
+    }
+    return out;
+  }
+
   function spawnDanmakuWave(prefix, opts = {}) {
     const C = global.CopyStore;
-    const mainList = shuffleArray(C.getList(prefix));
-    const count = Math.min(opts.count || mainList.length, mainList.length);
-    const lines = mainList.slice(0, count);
+    const mainList = opts.useBag
+      ? drawFromDanmakuBag(prefix, opts.count)
+      : shuffleArray(C.getList(prefix)).slice(0, Math.min(opts.count || 99, C.getList(prefix).length));
+    const lines = mainList.slice();
 
     const hypeCount = opts.hype || 0;
     if (hypeCount > 0) {
-      const hypes = shuffleArray(C.getList('dm_hype_')).slice(0, hypeCount);
+      const hypes = drawFromDanmakuBag('dm_hype_', hypeCount);
       lines.push(...hypes);
     }
 
@@ -323,6 +348,22 @@
         delay: baseDelay + i * interval + Math.random() * 0.12
       });
     });
+  }
+
+  function spawnPropDanmaku(propKey, firstPrefix, repeatPrefix, opts = {}) {
+    const n = (state.propCounts[propKey] || 0) + 1;
+    state.propCounts[propKey] = n;
+    if (n === 1) {
+      spawnDanmakuWave(firstPrefix, { ...opts, useBag: true });
+    } else {
+      spawnDanmakuWave(repeatPrefix, {
+        ...opts,
+        count: opts.repeatCount || 4,
+        hype: opts.repeatHype != null ? opts.repeatHype : 1,
+        useBag: true
+      });
+    }
+    return n;
   }
 
   function pushParticle(pt) {
@@ -471,7 +512,13 @@
     }
     global.SoundFX.fulushou();
     showBanner(C.get('banner_fulushou_title'), C.get('banner_fulushou_sub'), 2.6);
-    spawnDanmakuWave('dm_fulushou_', { count: 7, hype: 2, interval: 0.2, accentColor: '#ffd166' });
+    spawnPropDanmaku('fulushou', 'dm_fulushou_', 'dm_fulushou_re_', {
+      count: 7,
+      repeatCount: 5,
+      hype: 2,
+      interval: 0.2,
+      accentColor: '#ffd166'
+    });
   }
 
   function activateLujiazuiTrio() {
@@ -501,7 +548,13 @@
     state.shake = 7;
     global.SoundFX.lujiazui();
     showBanner(C.get('banner_lujiazui_title'), C.get('banner_lujiazui_sub'), 2.8);
-    spawnDanmakuWave('dm_lujiazui_', { count: 7, hype: 2, interval: 0.19, accentColor: '#72efdd' });
+    spawnPropDanmaku('lujiazui', 'dm_lujiazui_', 'dm_lujiazui_re_', {
+      count: 7,
+      repeatCount: 5,
+      hype: 2,
+      interval: 0.19,
+      accentColor: '#72efdd'
+    });
   }
 
   function spawnMiniBoss() {
@@ -567,7 +620,10 @@
       laserXs: [W / 2],
       p3Cycle: 0,
       p3SummonCd: 6.5,
-      cantonDropCd: 2.2,
+      // Deterministic Boss prop cycle (zero randomness): Canton Tower -> CCTV Big Pants -> Flying Kiss
+      propCycle: ['canton', 'cctv', 'kiss'],
+      propCycleIdx: 0,
+      propDropCd: 3.5,
       flsDroppedP3: false,
       flash: 0
     };
@@ -671,8 +727,167 @@
     state.cannon = { state: 'charge', timer: 1.0, toastFired: false };
     const C = global.CopyStore;
     showBanner(C.get('banner_guangxi_title'), C.get('banner_guangxi_sub'), 2.6);
-    spawnDanmakuWave('dm_cannon_', { count: 9, hype: 3, interval: 0.17, accentColor: '#ffd166' });
+    spawnPropDanmaku('cannon', 'dm_cannon_', 'dm_cannon_re_', {
+      count: 7,
+      repeatCount: 4,
+      hype: 2,
+      interval: 0.17,
+      accentColor: '#ffd166'
+    });
     global.SoundFX.cannonCharge();
+  }
+
+  function triggerFlyingKiss() {
+    const isRepeat = (state.propCounts['kiss'] || 0) >= 1;
+    state.kissEvent = {
+      phase: 'sweep', // 'sweep' (0..1.6s) -> 'kiss' (1.6..2.85s) -> 'exit' (2.85..3.45s)
+      timer: 0,
+      kissed: false,
+      targetX: state.boss ? state.boss.x : state.miniBoss ? state.miniBoss.x : W * 0.5,
+      targetY: state.boss ? state.boss.y : state.miniBoss ? state.miniBoss.y : H * 0.42,
+      isRepeat
+    };
+    state.shake = Math.max(state.shake, 5);
+    global.SoundFX.flyingKiss();
+    spawnPropDanmaku('kiss', 'dm_kiss_', 'dm_kiss_re_', {
+      count: 5,
+      repeatCount: 3,
+      hype: 1,
+      repeatHype: 0,
+      interval: 0.2,
+      accentColor: '#ff8fab'
+    });
+  }
+
+  function updateKissEvent(dt) {
+    const ke = state.kissEvent;
+    if (!ke) return;
+    ke.timer += dt;
+
+    // Track Boss / Mini-Boss center so the two giant statues clamp right around Oriental Pearl!
+    if (state.boss) {
+      ke.targetX += (state.boss.x - ke.targetX) * Math.min(1, dt * 8);
+      ke.targetY += (state.boss.y - ke.targetY) * Math.min(1, dt * 8);
+    } else if (state.miniBoss) {
+      ke.targetX += (state.miniBoss.x - ke.targetX) * Math.min(1, dt * 8);
+      ke.targetY += (state.miniBoss.y - ke.targetY) * Math.min(1, dt * 8);
+    }
+
+    if (ke.timer < 1.6) {
+      ke.phase = 'sweep';
+      const prog = ke.timer / 1.6;
+      const ease = 1 - Math.pow(1 - prog, 2);
+      const leftEdge = ease * (ke.targetX - 38);
+      const rightEdge = W - ease * (W - (ke.targetX + 38));
+
+      // Both giant sweeping arms clear normal enemy bullets along both flanks
+      for (let i = state.enemyBullets.length - 1; i >= 0; i--) {
+        const eb = state.enemyBullets[i];
+        if (!eb.reflectable && (eb.x <= leftEdge + 46 || eb.x >= rightEdge - 46)) {
+          state.enemyBullets.splice(i, 1);
+          spawnParticles(eb.x, eb.y, '#ff8fab', 3, 110);
+        }
+      }
+
+      // Herd all minions forcefully toward the center clamp line!
+      for (const e of state.enemies) {
+        const pull = (ke.targetX - e.x) * Math.min(1, dt * 4.5);
+        e.x += pull;
+        e.baseX += pull;
+        if (e.y < ke.targetY + 80) {
+          e.y += (ke.targetY - e.y) * Math.min(1, dt * 2.2);
+        }
+      }
+
+      // Romantic sparkle trail from both swinging platforms
+      if (Math.random() < 0.65) {
+        pushParticle({
+          x: leftEdge + 24,
+          y: ke.targetY + (Math.random() - 0.5) * 60,
+          vx: 30 + Math.random() * 40,
+          vy: -30 + Math.random() * 60,
+          r: 3.5,
+          color: '#ff8fab',
+          life: 0.35,
+          maxLife: 0.35
+        });
+        pushParticle({
+          x: rightEdge - 24,
+          y: ke.targetY + (Math.random() - 0.5) * 60,
+          vx: -(30 + Math.random() * 40),
+          vy: -30 + Math.random() * 60,
+          r: 3.5,
+          color: '#ffd166',
+          life: 0.35,
+          maxLife: 0.35
+        });
+      }
+    } else if (ke.timer < 2.85) {
+      ke.phase = 'kiss';
+      if (!ke.kissed) {
+        ke.kissed = true;
+        const tx = ke.targetX;
+        const ty = ke.targetY;
+        const p = state.player;
+
+        // 💥 啵——！Giant pink heart shockwave + screen shake!
+        state.shake = 14;
+        state.whiteFlash = 0.28;
+        pushShockwave(tx, ty, 245, '#ff8fab', 0.55);
+        pushShockwave(tx, ty, 170, '#ffd166', 0.42);
+        spawnParticles(tx, ty, '#ff8fab', 26, 260);
+        spawnParticles(tx, ty, '#ffd166', 14, 210);
+        global.SoundFX.kissPulse();
+
+        // Clear ALL remaining normal enemy bullets into pink hearts!
+        clearNormalEnemyBullets(tx, ty, Infinity, '#ff8fab', 35);
+
+        // Squish-kill all minions caught on screen!
+        for (const e of state.enemies) {
+          e.shieldHp = 0;
+          e.hp = 0;
+          spawnParticles(e.x, e.y, '#ff8fab', 12, 200);
+        }
+
+        // Boss / Mini-Boss caught in the middle as a third wheel ("电灯泡社死")!
+        if (state.boss && state.boss.y >= state.boss.targetY - 25) {
+          const b = state.boss;
+          if (b.phaseInvuln <= 0) {
+            b.hp = Math.max(0, b.hp - 125);
+            b.flash = 0.25;
+            b.stunTimer = Math.max(b.stunTimer, 1.8);
+            b.laserState = 'idle';
+            pushFloatText(b.x, b.y - 54, '😳 电灯泡社死停火 1.8s!', '#ff8fab', 15);
+            pushFloatText(b.x, b.y - 26, '💋 爱的夹心暴击 -125!', '#ffd166', 15);
+          }
+        }
+        if (state.miniBoss) {
+          const mb = state.miniBoss;
+          mb.hp -= 115;
+          mb.flash = 0.25;
+          mb.vulnerableTimer = Math.max(mb.vulnerableTimer, 2.0);
+          mb.laserState = 'idle';
+          pushFloatText(mb.x, mb.y - 42, '💋 爱的夹心暴击 -115!', '#ff8fab', 15);
+        }
+
+        // Grant +1 pink heart shield (great for no-hit hidden ending runs!)
+        if (p) {
+          p.shield = Math.min(Math.max(p.maxShield, 3), p.shield + 1);
+          pushFloatText(p.x, p.y - 46, '💗 粉红爱心护盾 +1', '#ff8fab', 14);
+        }
+
+        // Fire kiss-impact dog-food danmaku!
+        if (!ke.isRepeat) {
+          spawnDanmakuWave('dm_kiss_boom_', { count: 5, hype: 1, interval: 0.16, accentColor: '#ff8fab', useBag: true });
+        } else {
+          spawnDanmakuWave('dm_kiss_re_', { count: 4, hype: 1, interval: 0.16, accentColor: '#ff8fab', useBag: true });
+        }
+      }
+    } else if (ke.timer < 3.45) {
+      ke.phase = 'exit';
+    } else {
+      state.kissEvent = null;
+    }
   }
 
   function startVictory() {
@@ -694,6 +909,7 @@
     state.bannerQueue = [];
     state.danmakuQueue = [];
     state.cannon = null;
+    state.kissEvent = null;
     state.endCardShown = false;
     state.scriptFlags.winDmFired = false;
     state.scriptFlags.towerPlanted = false;
@@ -1052,6 +1268,7 @@
       state.phaseTime += stepDt;
       updatePlayer(stepDt);
       updateCannon(stepDt);
+      updateKissEvent(stepDt);
 
       if (state.mode === 'ASCENT') {
         updateAscent(stepDt);
@@ -1257,51 +1474,8 @@
       }
     }
 
-    // Chongqing "Flying Kiss" dual rotating statues: whirlwind sweep + romantic piercing heart wave!
-    if (p.kissTimer > 0) {
-      p.kissTimer -= dt;
-      p.kissPulseCd -= dt;
-      const sweepR = 90;
-      // Swirling arms clear normal bullets & knock back / shred nearby minions
-      for (let i = state.enemyBullets.length - 1; i >= 0; i--) {
-        const eb = state.enemyBullets[i];
-        if (!eb.reflectable && Math.hypot(eb.x - p.x, eb.y - p.y) < sweepR) {
-          state.enemyBullets.splice(i, 1);
-          spawnParticles(eb.x, eb.y, '#ff8fab', 4, 130);
-        }
-      }
-      for (const e of state.enemies) {
-        const dxE = e.x - p.x;
-        const dyE = e.y - p.y;
-        const distE = Math.hypot(dxE, dyE);
-        if (distE < sweepR + e.w * 0.35) {
-          if (e.shieldHp > 0) e.shieldHp = Math.max(0, e.shieldHp - 70 * dt);
-          else e.hp -= 82 * dt;
-          e.flash = 0.08;
-          // Knock minion outward with whirlwind spin!
-          if (distE > 1) {
-            e.baseX = Math.max(30, Math.min(W - 30, e.baseX + (dxE / distE) * 180 * dt));
-            e.y += (dyE / distE) * 120 * dt - 40 * dt;
-          }
-        }
-      }
-      // Every 1.55s the two statues kiss overhead and blast a giant piercing heart wave!
-      if (p.kissPulseCd <= 0) {
-        p.kissPulseCd = 1.55;
-        state.playerBullets.push({
-          x: p.x,
-          y: p.y - 44,
-          vx: 0,
-          vy: -510,
-          r: 28,
-          damage: 34,
-          kind: 'kiss_heart'
-        });
-        pushShockwave(p.x, p.y - 36, 98, '#ff8fab', 0.3);
-        pushFloatText(p.x, p.y - 58, '💋 飞天一吻!', '#ff8fab', 13);
-        global.SoundFX.kissPulse();
-      }
-    }
+    // (Flying Kiss is now handled by full-screen two-arm clamp sequence updateKissEvent)
+    if (p.kissTimer > 0) p.kissTimer = 0;
 
     // CCTV Big Pants thruster timer + blazing twin exhaust + Mach sonic cone shield!
     p.sonicActive = false;
@@ -1626,8 +1800,8 @@
       createEnemy('sniper', W * 0.18, -42, { targetY: 118, aiTimer: 1.0 });
       createEnemy('sniper', W * 0.82, -42, { targetY: 118, aiTimer: 1.3 });
     }
+    if (t >= 72.2 && !F.w12) { F.w12 = true; spawnFormation('spiral_rush'); }
     if (t >= 73.2 && !F.kiss1) { F.kiss1 = true; spawnPickup('kiss', W * 0.5); }
-    if (t >= 75.2 && !F.w12) { F.w12 = true; spawnFormation('spiral_rush'); }
     if (t >= 80.2 && !F.w13) { F.w13 = true; spawnFormation('trio_feast'); }
     if (t >= 85.2 && !F.w14) {
       F.w14 = true;
@@ -1824,8 +1998,6 @@
       pushFloatText(b.x, b.y + 60, '💥 推进器已拆毁!', '#38e8ff', 16);
       global.SoundFX.bossPhase();
       showBanner(C.get('boss_p2_break'), C.get('boss_p2_hint'), 3.2);
-      spawnPickup('canton', W * 0.5);
-      b.cantonDropCd = 9.5;
     }
     if (b.phase === 2 && ratio <= 0.33) {
       b.phase = 3;
@@ -1865,7 +2037,25 @@
       if (b.x < 95) b.moveDir = 1;
     }
 
-    // Hold fire during phase-change animation or P2 stun break
+    // Deterministic Boss prop cycle across ALL phases: Canton Tower -> CCTV Big Pants -> Flying Kiss -> repeat!
+    b.propDropCd -= dt;
+    if (b.propDropCd <= 0) {
+      const hasFallingMajor = state.pickups.some(
+        (pk) => pk.type === 'canton' || pk.type === 'cctv' || pk.type === 'kiss'
+      );
+      if (hasFallingMajor) {
+        b.propDropCd = 1.0;
+      } else {
+        const nextType = b.propCycle[b.propCycleIdx % b.propCycle.length];
+        const dropXs = [W * 0.5, W * 0.36, W * 0.64];
+        const dropX = dropXs[b.propCycleIdx % dropXs.length];
+        b.propCycleIdx++;
+        b.propDropCd = 9.0;
+        spawnPickup(nextType, dropX);
+      }
+    }
+
+    // Hold fire during phase-change animation or P2/Flying-Kiss stun break
     if (b.phaseInvuln > 0 || b.stunTimer > 0) return;
 
     // --- Boss Phase-Distinct Attack Patterns ---
@@ -2049,15 +2239,6 @@
         }
       }
     }
-
-    // Reliable Canton Tower resupply in P2 & P3
-    if (b.phase >= 2) {
-      b.cantonDropCd -= dt;
-      if (b.cantonDropCd <= 0 && state.player.cantonTimer <= 1.8) {
-        b.cantonDropCd = 9.5;
-        spawnPickup('canton');
-      }
-    }
   }
 
   function updateEnemies(dt) {
@@ -2227,19 +2408,28 @@
           p.cantonTimer = 9.5;
           p.swingAutoCd = 0.25;
           global.SoundFX.gate();
-          spawnDanmakuWave('dm_canton_', { count: 7, hype: 2, interval: 0.19, accentColor: '#38e8ff' });
+          spawnPropDanmaku('canton', 'dm_canton_', 'dm_canton_re_', {
+            count: 6,
+            repeatCount: 4,
+            hype: 2,
+            repeatHype: 1,
+            interval: 0.19,
+            accentColor: '#38e8ff'
+          });
         } else if (pk.type === 'cctv') {
           p.cctvTimer = 8.5;
           state.shake = 6;
           global.SoundFX.thruster();
-          spawnDanmakuWave('dm_cctv_', { count: 7, hype: 2, interval: 0.19, accentColor: '#38e8ff' });
+          spawnPropDanmaku('cctv', 'dm_cctv_', 'dm_cctv_re_', {
+            count: 6,
+            repeatCount: 4,
+            hype: 2,
+            repeatHype: 1,
+            interval: 0.19,
+            accentColor: '#38e8ff'
+          });
         } else if (pk.type === 'kiss') {
-          p.kissTimer = 8.5;
-          p.kissPulseCd = 0.25;
-          state.shake = 7;
-          pushShockwave(p.x, p.y, 130, '#ff8fab', 0.4);
-          global.SoundFX.flyingKiss();
-          spawnDanmakuWave('dm_kiss_', { count: 7, hype: 2, interval: 0.19, accentColor: '#ff8fab' });
+          triggerFlyingKiss();
         } else if (pk.type === 'power') {
           if (p.fireLevel < 3) {
             p.fireLevel++;
@@ -3370,47 +3560,134 @@
         }
       }
 
-      // Chongqing "Flying Kiss" whirlwind ring & rotating twin statues around Snowman!
-      if (p.kissTimer > 0) {
-        ctx.save();
-        ctx.translate(p.x, p.y);
-        // Pink whirlwind sweep aura (90px radius)
-        ctx.strokeStyle = 'rgba(255, 143, 171, 0.72)';
-        ctx.lineWidth = 3.5;
-        ctx.beginPath();
-        ctx.arc(0, 0, 88, state.time * 7, state.time * 7 + Math.PI * 1.45);
-        ctx.stroke();
-        ctx.strokeStyle = 'rgba(56, 232, 255, 0.65)';
-        ctx.lineWidth = 2.5;
-        ctx.beginPath();
-        ctx.arc(0, 0, 76, -state.time * 8, -state.time * 8 + Math.PI * 1.3);
-        ctx.stroke();
-
-        // Rotating twin statue arms (or real cutout if prop_flying_kiss.png is later added)
-        ctx.rotate(state.time * 6.5);
-        if (S.hasImage('prop_flying_kiss')) {
-          S.drawSprite(ctx, 'prop_flying_kiss', -68, -68, 136, 136, { time: state.time });
+      // Chongqing "Flying Kiss" full-screen two-arm clamp sequence (Fairy left + Prince right!)
+      if (state.kissEvent) {
+        const ke = state.kissEvent;
+        const tx = ke.targetX;
+        const ty = ke.targetY;
+        let prog = 0;
+        let alpha = 1;
+        if (ke.phase === 'sweep') {
+          const r = Math.min(1, ke.timer / 1.6);
+          prog = 1 - Math.pow(1 - r, 2);
+        } else if (ke.phase === 'kiss') {
+          prog = 1;
         } else {
-          // Left crimson statue arm
-          ctx.fillStyle = '#e63946';
-          ctx.strokeStyle = '#ffd166';
-          ctx.lineWidth = 2;
-          ctx.beginPath();
-          ctx.roundRect(-84, -14, 42, 28, 8);
-          ctx.fill();
-          ctx.stroke();
-          // Right cyan fairy statue arm
+          const r = Math.min(1, (ke.timer - 2.85) / 0.6);
+          prog = 1 - r;
+          alpha = 1 - r;
+        }
+        const sway = ke.phase === 'sweep' ? Math.sin(ke.timer * 10) * 0.12 : 0;
+        const gap = ke.phase === 'kiss' ? 32 : 46;
+        const leftX = -76 + prog * (tx - gap + 76);
+        const rightX = W + 76 - prog * (W + 76 - (tx + gap));
+        const armY = ty + 30;
+
+        ctx.save();
+        ctx.globalAlpha = alpha;
+
+        // Soft pink romantic spotlight behind clamp zone
+        const spot = ctx.createRadialGradient(tx, ty, 12, tx, ty, 175);
+        spot.addColorStop(0, 'rgba(255, 143, 171, 0.36)');
+        spot.addColorStop(1, 'rgba(255, 143, 171, 0)');
+        ctx.fillStyle = spot;
+        ctx.fillRect(0, 0, W, H);
+
+        // Left Giant Arm: Fairy Statue (仙女)
+        ctx.save();
+        ctx.translate(leftX, armY);
+        ctx.rotate(0.22 - prog * 0.14 + sway);
+        if (S.hasImage('prop_kiss_left')) {
+          S.drawSprite(ctx, 'prop_kiss_left', -56, -135, 112, 180, { time: state.time });
+        } else {
+          // Flowing fairy pedestal & arm
           ctx.fillStyle = '#00b4d8';
+          ctx.strokeStyle = '#ffd166';
+          ctx.lineWidth = 3;
           ctx.beginPath();
-          ctx.roundRect(42, -14, 42, 28, 8);
+          ctx.roundRect(-42, -96, 56, 138, 16);
           ctx.fill();
           ctx.stroke();
-          // Glowing sky-cabins at both tips
+          // Fairy head facing right
+          ctx.fillStyle = '#ffe5d9';
+          ctx.beginPath();
+          ctx.arc(-8, -112, 22, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          // Hair bun + pink ribbon
+          ctx.fillStyle = '#2b2d42';
+          ctx.beginPath();
+          ctx.arc(-22, -124, 12, 0, Math.PI * 2);
+          ctx.fill();
+          // Rotating sky-cabin dish held aloft
           ctx.fillStyle = '#ff8fab';
           ctx.beginPath();
-          ctx.arc(-84, 0, 10, 0, Math.PI * 2);
-          ctx.arc(84, 0, 10, 0, Math.PI * 2);
+          ctx.ellipse(22, -74, 24, 9, 0, 0, Math.PI * 2);
           ctx.fill();
+          ctx.stroke();
+          S.drawLabel(ctx, '仙女', -14, -24, '#ffffff', 13);
+        }
+        ctx.restore();
+
+        // Right Giant Arm: Prince Statue (王子)
+        ctx.save();
+        ctx.translate(rightX, armY);
+        ctx.rotate(-0.22 + prog * 0.14 - sway);
+        if (S.hasImage('prop_kiss_right')) {
+          S.drawSprite(ctx, 'prop_kiss_right', -56, -135, 112, 180, { time: state.time });
+        } else {
+          // Crimson-gold prince robe & arm
+          ctx.fillStyle = '#e63946';
+          ctx.strokeStyle = '#ffd166';
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.roundRect(-14, -96, 56, 138, 16);
+          ctx.fill();
+          ctx.stroke();
+          // Prince head facing left
+          ctx.fillStyle = '#ffe5d9';
+          ctx.beginPath();
+          ctx.arc(8, -112, 22, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          // Gold crown
+          ctx.fillStyle = '#ffd166';
+          ctx.beginPath();
+          ctx.moveTo(-4, -130);
+          ctx.lineTo(8, -144);
+          ctx.lineTo(20, -130);
+          ctx.closePath();
+          ctx.fill();
+          // Rotating sky-cabin dish held aloft
+          ctx.fillStyle = '#ffd166';
+          ctx.beginPath();
+          ctx.ellipse(-22, -74, 24, 9, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          S.drawLabel(ctx, '王子', 14, -24, '#fff7d6', 13);
+        }
+        ctx.restore();
+
+        // Giant glowing "💋 啵——！" heart burst right between them during kiss phase!
+        if (ke.phase === 'kiss') {
+          const pulse = 1 + Math.sin(ke.timer * 24) * 0.14;
+          ctx.save();
+          ctx.translate(tx, ty - 76);
+          ctx.scale(pulse, pulse);
+          ctx.fillStyle = '#ff4d8d';
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.moveTo(0, 16);
+          ctx.bezierCurveTo(-30, -6, -34, -32, -12, -32);
+          ctx.bezierCurveTo(-2, -32, 0, -22, 0, -18);
+          ctx.bezierCurveTo(0, -22, 2, -32, 12, -32);
+          ctx.bezierCurveTo(34, -32, 30, -6, 0, 16);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+          S.drawLabel(ctx, '啵——!!', 0, -10, '#ffffff', 14);
+          ctx.restore();
         }
         ctx.restore();
       }
@@ -3620,8 +3897,8 @@
       S.drawLabel(ctx, `🗼 广州塔弹反 ${p.cantonTimer.toFixed(1)}s`, 84, buffY, '#38e8ff', 12);
       buffY += 18;
     }
-    if (p.kissTimer > 0) {
-      S.drawLabel(ctx, `💋 飞天之吻旋风 ${p.kissTimer.toFixed(1)}s`, 92, buffY, '#ff8fab', 12);
+    if (state.kissEvent) {
+      S.drawLabel(ctx, state.kissEvent.phase === 'kiss' ? '💋 爱的夹心暴击!' : '💋 飞天之吻合拢中...', 96, buffY, '#ff8fab', 12);
       buffY += 18;
     }
     if (p.fulushouTimer > 0) {

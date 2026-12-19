@@ -45,9 +45,9 @@ banner_fulushou_sub = 回血 + 变金币 + 雪球升级扔大寿桃！
 banner_lujiazui_title = 【陆家嘴亲友团】三件套全军出击！
 banner_lujiazui_sub = 清弹 + 破防 + 打一针回血！
 banner_cctv_title = 【北京驰援】大裤衩空投到位！
-banner_cctv_sub = 高速漂移冲破音障可震碎小红弹！
+banner_cctv_sub = 
 banner_kiss_title = 【重庆驰援】飞天之吻空投到位！
-banner_kiss_sub = 双像旋风甩飞杂兵，发射浪漫穿透飞吻！
+banner_kiss_sub = 
 banner_guangxi_title = 【广西神秘驰援】充能完毕！
 banner_guangxi_sub = 要释放了！
 banner_gates_title = 【跨省补给站】二选一穿门强化！
@@ -102,6 +102,16 @@ dm_canton_5 = 物理意义上的小蛮腰暴击
 dm_canton_6 = 哈哈哈哈哈哈
 dm_canton_7 = wwwwww
 
+# 4.2b 广州塔返场新弹幕（第 2/3+ 次出现专用）
+dm_canton_re_1 = 广州塔又双叒来了！
+dm_canton_re_2 = 广东顺丰今天发了两趟特快？
+dm_canton_re_3 = 小蛮腰：怎么又是我加班！
+dm_canton_re_4 = 外星人：求求别再拿塔抽我了！
+dm_canton_re_5 = 第二根小蛮腰！双倍本垒打！
+dm_canton_re_6 = 广州塔打成职业棒球手了哈哈哈
+dm_canton_re_7 = 广东老铁太够意思了！
+dm_canton_re_8 = 小蛮腰：这班非加不可是吧
+
 # 4.3 广州塔本垒打弹反弹幕
 dm_homerun_1 = 本垒打！！
 dm_homerun_2 = 完美弹反！这球直接抽回陆家嘴了！
@@ -120,6 +130,14 @@ dm_fulushou_6 = wwwwww
 dm_fulushou_7 = 草草草
 dm_fulushou_8 = 6666666666
 
+# 4.4b 福禄寿返场新弹幕（Boss 三阶段太空支援专用）
+dm_fulushou_re_1 = 福禄寿三老头太空返场！！
+dm_fulushou_re_2 = 三老头追到外太空送寿桃来了！
+dm_fulushou_re_3 = 寿桃管够，外星人吃撑了哈哈哈
+dm_fulushou_re_4 = 河北天团太空加班中！
+dm_fulushou_re_5 = 福禄寿：这把必须保你无伤！
+dm_fulushou_re_6 = 太空沾喜气！666666
+
 # 4.42 获得陆家嘴三件套（打蛋器+开瓶器+注射器）弹幕
 dm_lujiazui_1 = 陆家嘴亲友团参上！
 dm_lujiazui_2 = 打蛋器开瓶器注射器全部到位！！
@@ -128,6 +146,14 @@ dm_lujiazui_4 = 开瓶器：啵~撬开UFO盖子！
 dm_lujiazui_5 = 金茂大厦：冰雪王超人被扎了一针！
 dm_lujiazui_6 = 邻居叮嘱：一定要把东方明珠带回陆家嘴啊！
 dm_lujiazui_7 = 哈哈哈哈厨房医疗三件套太强了
+
+# 4.42b 陆家嘴三件套返场新弹幕（Boss 三阶段太空支援专用）
+dm_lujiazui_re_1 = 陆家嘴三件套太空支援到位！
+dm_lujiazui_re_2 = 邻居追到近地轨道来救塔了！
+dm_lujiazui_re_3 = 打蛋器太空版上线！！
+dm_lujiazui_re_4 = 金茂大厦：再来一针超频！
+dm_lujiazui_re_5 = 开瓶器太空直捣黄龙！
+dm_lujiazui_re_6 = 陆家嘴亲友团：谁敢动我邻居！
 
 # 4.45 获得大裤衩推进器弹幕
 dm_cctv_1 = 北京人民发来贺电！
@@ -138,15 +164,39 @@ dm_cctv_5 = 物理意义上的双引擎推进！
 dm_cctv_6 = 冰雪王超人开启超音速模式！
 dm_cctv_7 = 哈哈哈哈哈哈
 
-# 4.48 获得重庆飞天之吻弹幕
+# 4.45b 大裤衩返场新弹幕（第 2/3+ 次出现专用）
+dm_cctv_re_1 = 大裤衩返场！再来一条！
+dm_cctv_re_2 = 北京加急快递又送了一条大裤衩！
+dm_cctv_re_3 = 雪王：两条大裤衩轮着穿！
+dm_cctv_re_4 = 漂移停不下来了救命哈哈哈
+dm_cctv_re_5 = 大裤衩：我成常驻外挂了？
+dm_cctv_re_6 = 系好安全带又要超音速了！
+dm_cctv_re_7 = 大裤衩二周目漂移起步！
+dm_cctv_re_8 = 北京老铁：裤衩管够！
+
+# 4.48 获得重庆飞天之吻弹幕（升起合拢阶段）
 dm_kiss_1 = 重庆人民发来贺电！
-dm_kiss_2 = 白马山飞天之吻出击！！
-dm_kiss_3 = 这俩雕像转起来直接变大风车了哈哈哈
-dm_kiss_4 = 外星人：狗粮都吃吐了别转了！
-dm_kiss_5 = 物理意义上的浪漫暴击！！
-dm_kiss_6 = 飞天一吻直接把UFO亲懵了
-dm_kiss_7 = 哈哈哈哈哈哈哈哈
-dm_kiss_8 = wwwwwww
+dm_kiss_2 = 物理意义上的爱的夹击！
+dm_kiss_3 = 仙女和王子从两边夹过来了哈哈哈
+dm_kiss_4 = 哈哈哈哈哈哈
+dm_kiss_5 = wwwwww
+
+# 4.48a 飞天之吻亲在一起瞬间弹幕（狗粮暴击！）
+dm_kiss_boom_1 = 这是狗粮吗？
+dm_kiss_boom_2 = 强行喂狗粮了！
+dm_kiss_boom_3 = 撒狗粮了！
+dm_kiss_boom_4 = 外星人被强行喂了一嘴狗粮！
+dm_kiss_boom_5 = 东方明珠：我怎么成电灯泡了？
+
+# 4.48b 飞天之吻返场新弹幕（第 2/3+ 次出现专用）
+dm_kiss_re_1 = 飞天之吻梅开二度！！
+dm_kiss_re_2 = 重庆今天狗粮管饱哈哈哈
+dm_kiss_re_3 = 这是狗粮吗？又来一顿！
+dm_kiss_re_4 = 强行喂狗粮了！双倍甜蜜！
+dm_kiss_re_5 = 撒狗粮了！外星人吃撑了！
+dm_kiss_re_6 = 东方明珠：我又当电灯泡了！！
+dm_kiss_re_7 = 外星人：别亲了别亲了我投降！
+dm_kiss_re_8 = 物理意义上的连环暴击狗粮！
 
 # 4.49 小 Boss 巡逻母舰弹幕
 dm_miniboss_1 = 哇靠！外星巡逻母舰来拦路了！
@@ -177,6 +227,14 @@ dm_cannon_4 = 完成度真高啊喂！
 dm_cannon_5 = 这栋楼怎么还带激光的啊
 dm_cannon_6 = 哈哈哈哈哈哈哈哈
 dm_cannon_7 = wwwwwww
+
+# 4.6b 广西神炮返场新弹幕（第 2+ 发专用）
+dm_cannon_re_1 = 第二发阿姆斯特朗炮！！
+dm_cannon_re_2 = 广西大厦：充能这么快我也没想到
+dm_cannon_re_3 = 外星人：怎么还有第二发啊喂！！
+dm_cannon_re_4 = 物理超度再来亿遍！
+dm_cannon_re_5 = 还原度高到外星人都报警了！
+dm_cannon_re_6 = 广西老铁火力管够！！
 
 # 4.7 Boss 战弹幕
 dm_boss_1 = 警告！外星魔改东方明珠来了！
