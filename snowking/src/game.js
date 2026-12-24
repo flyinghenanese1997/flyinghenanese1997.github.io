@@ -15,6 +15,8 @@
   const btnStart = document.getElementById('btn-start');
   const btnRetry = document.getElementById('btn-retry');
   const btnSkip = document.getElementById('btn-skip');
+  const btnUltSide = document.getElementById('btn-ult-side');
+  const ultSideDot = document.getElementById('ult-side-dot');
   const btnTilt = document.getElementById('btn-tilt');
   const btnMute = document.getElementById('btn-mute');
   const btnDebugToggle = document.getElementById('btn-debug-toggle');
@@ -1413,13 +1415,16 @@
     }
 
     // Mobile Tilt input (yields to active touch drag or keyboard so both work seamlessly)
+    let usingTilt = false;
     if (tilt.enabled && !pointer.active && dx === 0 && dy === 0) {
       dx += tilt.dx;
       dy += tilt.dy;
+      usingTilt = tilt.dx !== 0 || tilt.dy !== 0;
     }
 
     // Inertial flight physics: normal flight has smooth momentum;
-    // Suzhou Qiuku increases responsiveness; CCTV Big Pants cranks thrust for rocket drift!
+    // Suzhou Qiuku increases responsiveness; CCTV Big Pants cranks thrust for rocket drift;
+    // Tilt mode uses crisp direct velocity tracking so tilting responds immediately!
     const isQiuku = state.pickedGate1 === 'qiuku';
     const maxSpeed = p.speed * (isCctv ? 1.92 : 1.0);
     const hasDirInput = dx !== 0 || dy !== 0;
@@ -1438,6 +1443,13 @@
         p.vx = (p.vx / curSpd) * cap;
         p.vy = (p.vy / curSpd) * cap;
       }
+    } else if (usingTilt && !isCctv) {
+      const len = Math.max(1, Math.hypot(dx, dy));
+      const targetVx = (dx / len) * maxSpeed;
+      const targetVy = (dy / len) * maxSpeed;
+      const blend = Math.min(1, dt * (isQiuku ? 22 : 18));
+      p.vx += (targetVx - p.vx) * blend;
+      p.vy += (targetVy - p.vy) * blend;
     } else if (hasDirInput) {
       const len = Math.max(1, Math.hypot(dx, dy));
       const nx = dx / len;
@@ -1452,8 +1464,8 @@
         p.vy = (p.vy / curSpd) * maxSpeed;
       }
     } else {
-      // Coasting inertia when input is released (much slipperier during CCTV boost!)
-      const coastDrag = isCctv ? 1.7 : isQiuku ? 6.0 : 5.2;
+      // Coasting inertia when input is released (snappier stop in Tilt mode so leveling the phone halts crisply)
+      const coastDrag = isCctv ? 1.7 : tilt.enabled ? 12.0 : isQiuku ? 6.0 : 5.2;
       const factor = Math.exp(-coastDrag * dt);
       p.vx *= factor;
       p.vy *= factor;
@@ -4003,10 +4015,13 @@
       dCtx.globalAlpha = 0.94;
       dCtx.textAlign = 'left';
       dCtx.textBaseline = 'middle';
+      dCtx.lineJoin = 'round';
+      dCtx.lineCap = 'round';
+      dCtx.miterLimit = 2;
       for (const d of state.danmaku) {
         dCtx.font = `700 ${d.size}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-        dCtx.lineWidth = 3.5;
-        dCtx.strokeStyle = 'rgba(0, 0, 0, 0.88)';
+        dCtx.lineWidth = 2.4;
+        dCtx.strokeStyle = 'rgba(0, 0, 0, 0.78)';
         dCtx.strokeText(d.text, d.x, d.y);
         dCtx.fillStyle = d.color;
         dCtx.fillText(d.text, d.x, d.y);
@@ -4171,14 +4186,8 @@
     keys[e.code] = false;
   });
 
-  btnStart.addEventListener('click', () => {
-    requestTiltOnUserGesture();
-    startPlay();
-  });
-  btnRetry.addEventListener('click', () => {
-    requestTiltOnUserGesture();
-    startPlay();
-  });
+  btnStart.addEventListener('click', startPlay);
+  btnRetry.addEventListener('click', startPlay);
   btnSkip.addEventListener('click', () => {
     global.SoundFX.unlock();
     if (state.mode === 'INTRO') {
@@ -4202,7 +4211,41 @@
     triggerUlt();
   });
 
-  // --- Mobile Tilt (DeviceOrientation) Control: default ON, strong pull-back & gentle forward ---
+  // --- Ult Button Corner Switch (Bottom-Left vs Bottom-Right) ---
+  let ultSide = 'right';
+  try {
+    if (localStorage.getItem('snowking_ult_side') === 'left') ultSide = 'left';
+  } catch (_err) {}
+
+  function applyUltSide(side, showToast = false) {
+    ultSide = side === 'left' ? 'left' : 'right';
+    if (actionPads) actionPads.classList.toggle('left-side', ultSide === 'left');
+    if (ultSideDot) ultSideDot.setAttribute('cx', ultSide === 'left' ? '8.5' : '15.5');
+    if (btnUltSide) {
+      btnUltSide.classList.toggle('active', ultSide === 'left');
+      btnUltSide.title = ultSide === 'left' ? '切换大招位置（当前：左下角）' : '切换大招位置（当前：右下角）';
+    }
+    try {
+      localStorage.setItem('snowking_ult_side', ultSide);
+    } catch (_err) {}
+    if (showToast) {
+      showBanner(
+        ultSide === 'left' ? '🚀 大招已移至左下角' : '🚀 大招已移至右下角',
+        '随时可点击顶部图标切换左右',
+        1.6
+      );
+    }
+  }
+  applyUltSide(ultSide, false);
+
+  if (btnUltSide) {
+    btnUltSide.addEventListener('click', () => {
+      global.SoundFX.unlock();
+      applyUltSide(ultSide === 'left' ? 'right' : 'left', true);
+    });
+  }
+
+  // --- Mobile Tilt (DeviceOrientation) Control: default OFF, instant sensitive response ---
   function handleDeviceOrientation(e) {
     if (!tilt.enabled) return;
     const g = e && typeof e.gamma === 'number' && Number.isFinite(e.gamma) ? e.gamma : null;
@@ -4210,9 +4253,8 @@
     if (g === null || b === null) return;
     tilt.hasData = true;
     if (tilt.baseGamma === null || tilt.baseBeta === null) {
-      // Cap baseline beta at 60° so natural wrist relaxation doesn't push Snowman forward
       tilt.baseGamma = Math.max(-35, Math.min(35, g));
-      tilt.baseBeta = Math.max(24, Math.min(60, b));
+      tilt.baseBeta = Math.max(24, Math.min(62, b));
       tilt.lastValidGamma = g;
     }
 
@@ -4227,30 +4269,32 @@
     const dg = (safeGamma - tilt.baseGamma) * rollStability;
     const db = b - tilt.baseBeta;
 
-    // Horizontal axis: ±3° deadzone, 21° full speed
-    const deadX = 3.0;
-    const maxX = 21.0;
+    // Horizontal axis: crisp 1.6° deadzone, 13° full speed
+    const deadX = 1.6;
+    const maxX = 13.0;
     let targetDx = 0;
     if (Math.abs(dg) > deadX) {
       const signX = dg > 0 ? 1 : -1;
       targetDx = signX * Math.min(1, (Math.abs(dg) - deadX) / (maxX - deadX));
     }
 
-    // Strongly asymmetric vertical axis:
-    // - Forward (db < 0, tilting flatter): 7.5° deadzone + 32° ease-in curve capped at -0.55 (never rockets to top)
-    // - Backward (db > 0, lifting up): 1.0° tight deadzone + 9° full-power concave curve boosted to +1.45
+    // Responsive asymmetric vertical axis:
+    // - Forward (db < 0, tilting flatter): 2.8° deadzone, 17° full, capped at -0.85
+    // - Backward (db > 0, lifting up): 0.8° deadzone, 7.5° full-power, boosted to +1.35
     let targetDy = 0;
-    if (db < -7.5) {
-      const tFwd = Math.min(1, (-db - 7.5) / (32.0 - 7.5));
-      targetDy = -Math.pow(tFwd, 1.5) * 0.55;
-    } else if (db > 1.0) {
-      const tBack = Math.min(1, (db - 1.0) / (9.0 - 1.0));
-      targetDy = Math.pow(tBack, 0.72) * 1.45;
+    if (db < -2.8) {
+      const tFwd = Math.min(1, (-db - 2.8) / (17.0 - 2.8));
+      targetDy = -Math.pow(tFwd, 1.15) * 0.85;
+    } else if (db > 0.8) {
+      const tBack = Math.min(1, (db - 0.8) / (7.5 - 0.8));
+      targetDy = Math.pow(tBack, 0.78) * 1.35;
     }
 
-    const smoothY = targetDy > tilt.dy ? 0.58 : 0.22;
-    tilt.dx += (targetDx - tilt.dx) * 0.3;
+    const smoothY = targetDy > tilt.dy ? 0.78 : 0.6;
+    tilt.dx += (targetDx - tilt.dx) * 0.72;
     tilt.dy += (targetDy - tilt.dy) * smoothY;
+    if (targetDx === 0 && Math.abs(tilt.dx) < 0.01) tilt.dx = 0;
+    if (targetDy === 0 && Math.abs(tilt.dy) < 0.01) tilt.dy = 0;
   }
 
   function recalibrateTilt() {
@@ -4274,27 +4318,10 @@
     }
     if (!silent) {
       if (tilt.enabled) {
-        showBanner('📱 倾斜操控已开启', '已自动校准握姿，轻抬手机即可拉回！', 2.0);
+        showBanner('📱 倾斜操控已开启', '已自动校准握姿，轻倾手机走位！', 2.0);
       } else {
         showBanner('📱 倾斜操控已关闭', '恢复单指滑动走位', 1.6);
       }
-    }
-  }
-
-  function requestTiltOnUserGesture() {
-    if (!tilt.supported || tilt.enabled || tilt.userDisabled) return;
-    if (tilt.needsPermission) {
-      try {
-        window.DeviceOrientationEvent.requestPermission()
-          .then((res) => {
-            if (res === 'granted' && !tilt.userDisabled) {
-              setTiltEnabled(true, { silent: true });
-            }
-          })
-          .catch(() => {});
-      } catch (_err) {}
-    } else {
-      setTiltEnabled(true, { silent: true });
     }
   }
 
@@ -4418,13 +4445,10 @@
     }
   }
 
-  // Boot immediately with bundled defaults so slow networks never stall first paint
+  // Boot immediately with bundled defaults so slow networks never stall first paint (Tilt stays OFF by default)
   global.SpriteBank.preloadSprites();
   resetGame();
   applyCopyToDOM();
-  if (tilt.supported && !tilt.needsPermission) {
-    setTiltEnabled(true, { silent: true });
-  }
   requestAnimationFrame(loop);
   global.CopyStore.load().then(() => {
     applyCopyToDOM();

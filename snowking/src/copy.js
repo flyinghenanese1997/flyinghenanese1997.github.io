@@ -3,7 +3,7 @@
     ui_title: '雪王大战上海滩',
     ui_subtitle: '冰雪王超人紧急出动：从外星人手里救回东方明珠！',
     ui_start_btn: '披上披风，出发！',
-    ui_tip_mobile: '倾斜/单指滑动走位 · 自动扔雪球 · 右下角放大招',
+    ui_tip_mobile: '单指滑动走位 · 自动扔雪球 · 大招按钮可换边',
     ui_tip_pc: '方向键/WASD移动 · 空格挥棒弹反 · K键放神炮',
     ui_btn_ult: '发射神炮',
     ui_skip: '跳过 >>',
@@ -282,7 +282,7 @@
             (location.hostname === '127.0.0.1' ||
               location.hostname === 'localhost' ||
               new URLSearchParams(location.search).get('debug') === '1'));
-        const ver = isDevOrDebug ? Date.now() : (global.APP_VERSION || '20261224c');
+        const ver = isDevOrDebug ? Date.now() : (global.APP_VERSION || '20261224d');
         const fetchOpts = isDevOrDebug ? { cache: 'no-store' } : {};
         let controller = null;
         if (typeof AbortController === 'function') {

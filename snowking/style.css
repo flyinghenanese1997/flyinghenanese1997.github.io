@@ -158,6 +158,12 @@ html, body {
   touch-action: none;
 }
 
+#action-pads.left-side {
+  right: auto;
+  left: calc(56px + env(safe-area-inset-left));
+  align-items: flex-start;
+}
+
 .action-btn {
   width: 89px;
   height: 89px;

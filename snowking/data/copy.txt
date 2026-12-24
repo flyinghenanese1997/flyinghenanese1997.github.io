@@ -12,7 +12,7 @@
 ui_title = 雪王大战上海滩
 ui_subtitle = 冰雪王超人紧急出动：从外星人手里救回东方明珠！
 ui_start_btn = 披上披风，出发！
-ui_tip_mobile = 倾斜/单指滑动走位 · 自动扔雪球 · 右下角放大招
+ui_tip_mobile = 单指滑动走位 · 自动扔雪球 · 大招按钮可换边
 ui_tip_pc = 方向键/WASD移动 · 空格挥棒弹反 · K键放神炮
 ui_btn_ult = 发射神炮
 ui_skip = 跳过 >>

@@ -75,7 +75,7 @@
   let flashCtx = null;
 
   function preloadSprites() {
-    const ver = global.APP_VERSION || '20261224a';
+    const ver = global.APP_VERSION || '20261224d';
     for (const id of AVAILABLE_SPRITES) {
       const img = new Image();
       img._loaded = false;
@@ -106,7 +106,10 @@
     ctx.font = `700 ${size}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.lineWidth = 3;
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    ctx.miterLimit = 2;
+    ctx.lineWidth = Math.max(1.8, Math.min(2.6, size * 0.18));
     ctx.strokeStyle = 'rgba(0, 0, 0, 0.72)';
     ctx.strokeText(text, cx, cy);
     ctx.fillStyle = color;
