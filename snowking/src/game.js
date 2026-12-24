@@ -4202,7 +4202,7 @@
     triggerUlt();
   });
 
-  // --- Mobile Tilt (DeviceOrientation) Control: default ON, asymmetric pitch & anti-90°-flip ---
+  // --- Mobile Tilt (DeviceOrientation) Control: default ON, strong pull-back & gentle forward ---
   function handleDeviceOrientation(e) {
     if (!tilt.enabled) return;
     const g = e && typeof e.gamma === 'number' && Number.isFinite(e.gamma) ? e.gamma : null;
@@ -4210,9 +4210,9 @@
     if (g === null || b === null) return;
     tilt.hasData = true;
     if (tilt.baseGamma === null || tilt.baseBeta === null) {
-      // Clamp baseline beta to comfortable portrait grip range (26°..64°) so upright holds never lock out pull-back
+      // Cap baseline beta at 60° so natural wrist relaxation doesn't push Snowman forward
       tilt.baseGamma = Math.max(-35, Math.min(35, g));
-      tilt.baseBeta = Math.max(26, Math.min(64, b));
+      tilt.baseBeta = Math.max(24, Math.min(60, b));
       tilt.lastValidGamma = g;
     }
 
@@ -4236,19 +4236,19 @@
       targetDx = signX * Math.min(1, (Math.abs(dg) - deadX) / (maxX - deadX));
     }
 
-    // Asymmetric vertical axis:
-    // - Forward (db < 0, tilting flatter): wider 4.8° deadzone + gentler 26° curve capped at -0.82
-    // - Backward (db > 0, lifting up): tight 1.8° deadzone + snappy 11.5° concave curve boosted to +1.15
+    // Strongly asymmetric vertical axis:
+    // - Forward (db < 0, tilting flatter): 7.5° deadzone + 32° ease-in curve capped at -0.55 (never rockets to top)
+    // - Backward (db > 0, lifting up): 1.0° tight deadzone + 9° full-power concave curve boosted to +1.45
     let targetDy = 0;
-    if (db < -4.8) {
-      const tFwd = Math.min(1, (-db - 4.8) / (26.0 - 4.8));
-      targetDy = -Math.pow(tFwd, 1.15) * 0.82;
-    } else if (db > 1.8) {
-      const tBack = Math.min(1, (db - 1.8) / (11.5 - 1.8));
-      targetDy = Math.pow(tBack, 0.85) * 1.15;
+    if (db < -7.5) {
+      const tFwd = Math.min(1, (-db - 7.5) / (32.0 - 7.5));
+      targetDy = -Math.pow(tFwd, 1.5) * 0.55;
+    } else if (db > 1.0) {
+      const tBack = Math.min(1, (db - 1.0) / (9.0 - 1.0));
+      targetDy = Math.pow(tBack, 0.72) * 1.45;
     }
 
-    const smoothY = targetDy > tilt.dy ? 0.44 : 0.24;
+    const smoothY = targetDy > tilt.dy ? 0.58 : 0.22;
     tilt.dx += (targetDx - tilt.dx) * 0.3;
     tilt.dy += (targetDy - tilt.dy) * smoothY;
   }
