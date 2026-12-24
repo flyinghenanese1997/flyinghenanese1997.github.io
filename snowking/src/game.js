@@ -15,6 +15,7 @@
   const btnStart = document.getElementById('btn-start');
   const btnRetry = document.getElementById('btn-retry');
   const btnSkip = document.getElementById('btn-skip');
+  const btnTilt = document.getElementById('btn-tilt');
   const btnMute = document.getElementById('btn-mute');
   const btnDebugToggle = document.getElementById('btn-debug-toggle');
   const debugBar = document.getElementById('debug-bar');
@@ -60,14 +61,25 @@
     speed: 65 + Math.random() * 55
   }));
 
-  // Input state
+  // Input state (Keyboard + Pointer + Mobile Tilt)
   const keys = {};
   const pointer = { active: false, id: null, lastX: 0, lastY: 0, targetX: W / 2, targetY: H - 140 };
+  const tilt = {
+    enabled: false,
+    supported: typeof window !== 'undefined' && 'DeviceOrientationEvent' in window,
+    baseGamma: null,
+    baseBeta: null,
+    dx: 0,
+    dy: 0,
+    listening: false
+  };
 
   function clearInputs() {
     for (const k of Object.keys(keys)) keys[k] = false;
     pointer.active = false;
     pointer.id = null;
+    tilt.dx = 0;
+    tilt.dy = 0;
   }
 
   // Entity caps to keep mobile Canvas smooth during peak chaos
@@ -203,8 +215,6 @@
       whiskTimer: 0,
       cctvTimer: 0,
       sonicActive: false,
-      kissTimer: 0,
-      kissPulseCd: 0,
       ultCharge: 0 // 0..100
     };
   }
@@ -588,6 +598,7 @@
       flash: 0
     };
     state.shake = 7;
+    global.SoundFX.setBgmIntensity(1);
     global.SoundFX.minibossAppear();
     showBanner(C.get('banner_miniboss_title'), C.get('banner_miniboss_sub'), 2.8);
     spawnDanmakuWave('dm_miniboss_', { count: 6, hype: 1, interval: 0.22, accentColor: '#ff8fab' });
@@ -608,8 +619,8 @@
       targetY: 170,
       w: 164,
       h: 270,
-      // 3 independent phase HP bars (excess ult/burst damage overflows cleanly at each phase break!)
-      phaseHps: [504, 552, 784],
+      // 3 independent phase HP bars (P2 +15% -> 635, P3 +30% -> 1020)
+      phaseHps: [504, 635, 1020],
       hp: 504,
       maxHp: 504,
       phase: 1,
@@ -618,6 +629,8 @@
       vulnerableTimer: 0,
       stunTimer: 0,
       p2ParryHits: 0,
+      p2Time: 0,
+      p2CantonResupplied: false,
       heatPauseTimer: 0,
       shootCd: 1.3,
       shootFlip: false,
@@ -628,15 +641,19 @@
       laserLocked: false,
       laserXs: [W / 2],
       p3Cycle: 0,
+      p3BurstState: 'idle', // idle | warn | fire
+      p3BurstTimer: 0,
+      p3BurstCount: 0,
       p3SummonCd: 6.5,
-      // Deterministic 1-per-phase Boss prop drops: P1 Canton Tower -> P2 CCTV Big Pants -> P3 Flying Kiss
-      phaseProps: { 1: 'canton', 2: 'cctv', 3: 'kiss' },
+      // Matched 1-per-phase Boss prop drops: P1 CCTV Big Pants -> P2 Canton Tower -> P3 Flying Kiss
+      phaseProps: { 1: 'cctv', 2: 'canton', 3: 'kiss' },
       phaseDropped: { 1: false, 2: false, 3: false },
       propDropCd: 0.8,
       flash: 0
     };
     const C = global.CopyStore;
     global.SoundFX.setBgmTempo(1.1);
+    global.SoundFX.setBgmIntensity(1);
     showBanner(C.get('boss_appear'), C.get('boss_p1_say'), 3.2);
     spawnDanmakuWave('dm_boss_', { count: 6, hype: 2, interval: 0.22, accentColor: '#ff8fab' });
   }
@@ -729,7 +746,7 @@
 
   function triggerUlt() {
     const p = state.player;
-    if (!p || p.ultCharge < 100 || state.cannon) return;
+    if (!p || p.ultCharge < 99.5 || state.cannon) return;
     if (state.mode !== 'ASCENT' && state.mode !== 'BOSS') return;
     p.ultCharge = 0;
     state.cannon = { state: 'charge', timer: 1.0, toastFired: false };
@@ -958,6 +975,7 @@
     btnSkip.classList.add('hidden');
     state.shake = 12;
     global.SoundFX.setBgmTempo(1.0);
+    global.SoundFX.setBgmIntensity(0);
     global.SoundFX.victory();
 
     // Confetti burst
@@ -1065,6 +1083,7 @@
     btnSkip.classList.remove('hidden');
     actionPads.classList.add('hidden');
     global.SoundFX.setBgmTempo(1.0);
+    global.SoundFX.setBgmIntensity(0);
     global.SoundFX.startBgm('yeshanghai', {
       restart: true,
       onEnded: () => {
@@ -1361,6 +1380,12 @@
       }
     }
 
+    // Mobile Tilt input (yields to active touch drag or keyboard so both work seamlessly)
+    if (tilt.enabled && !pointer.active && dx === 0 && dy === 0) {
+      dx += tilt.dx;
+      dy += tilt.dy;
+    }
+
     // Inertial flight physics: normal flight has smooth momentum;
     // Suzhou Qiuku increases responsiveness; CCTV Big Pants cranks thrust for rocket drift!
     const isQiuku = state.pickedGate1 === 'qiuku';
@@ -1529,9 +1554,6 @@
         }
       }
     }
-
-    // (Flying Kiss is now handled by full-screen two-arm clamp sequence updateKissEvent)
-    if (p.kissTimer > 0) p.kissTimer = 0;
 
     // CCTV Big Pants thruster timer + blazing twin exhaust + Mach sonic cone shield!
     p.sonicActive = false;
@@ -2027,6 +2049,7 @@
         global.SoundFX.bossPhase();
         showBanner(C.get('banner_miniboss_clear_title'), C.get('banner_miniboss_clear_sub'), 2.6);
       }
+      global.SoundFX.setBgmIntensity(0);
       state.miniBoss = null;
     }
   }
@@ -2059,9 +2082,11 @@
         b.laserTimer = 4.2;
         b.heatPauseTimer = 0;
         b.p2ParryHits = 0;
+        b.p2Time = 0;
+        b.p2CantonResupplied = false;
         b.shootCd = 1.0;
         b.orbCd = 1.8;
-        // Guarantee CCTV Big Pants drops promptly upon entering P2
+        // Guarantee Canton Tower drops promptly upon entering P2
         b.propDropCd = 0.7;
         state.shake = 14;
         state.whiteFlash = 0.4;
@@ -2081,6 +2106,9 @@
         b.laserState = 'idle';
         b.laserTimer = 3.2;
         b.p3Cycle = 0;
+        b.p3BurstState = 'idle';
+        b.p3BurstTimer = 0;
+        b.p3BurstCount = 0;
         b.p3SummonCd = 4.5;
         // Guarantee Flying Kiss drops promptly upon entering P3
         b.propDropCd = 0.7;
@@ -2091,6 +2119,7 @@
         spawnParticles(b.x, b.y, '#ff3b5c', 38, 250);
         pushFloatText(b.x, b.y - 10, '💥 外星触手已清除!', '#ff8fab', 16);
         global.SoundFX.setBgmTempo(1.18);
+        global.SoundFX.setBgmIntensity(2);
         global.SoundFX.bossPhase();
         showBanner(C.get('boss_p3_break'), C.get('boss_p3_ult'), 3.2);
         // Neither Fulushou nor Lujiazui Trio reinforces during Boss phase
@@ -2225,6 +2254,19 @@
       }
 
       // 2-3 purple reflectable orbs in crisp triangular formation
+      b.p2Time = (b.p2Time || 0) + dt;
+      // Extended P2 (+15% HP): allow 1 extra Canton Tower resupply if player ran out mid-phase
+      if (
+        b.phaseDropped[2] &&
+        !b.p2CantonResupplied &&
+        b.p2Time >= 13.0 &&
+        state.player.cantonTimer <= 0.4 &&
+        !state.pickups.some((pk) => pk.type === 'canton')
+      ) {
+        b.p2CantonResupplied = true;
+        spawnPickup('canton', W * 0.5);
+      }
+
       b.orbCd -= dt;
       if (b.orbCd <= 0) {
         b.orbCd = 2.65;
@@ -2244,10 +2286,20 @@
         }
       }
     } else {
-      // P3: 3-beat climax cycle (0..4.2s meteor wave + escort UFOs | 4.2..7.2s laser + orbs | 7.2..8.4s breather)
-      b.p3Cycle = (b.p3Cycle + dt) % 8.4;
+      // P3: 4-beat climax cycle (11.2s):
+      // 0..3.6s meteor wave + escort UFOs
+      // 3.6..6.4s NEW signature move: Dual-Ring Orbital Starburst (telegraphed 2-wave alternating 12-bullet rings!)
+      // 6.4..9.6s tracking laser + 2 reflectable orbs
+      // 9.6..11.2s 1.6s breather window
+      const prevCycle = b.p3Cycle;
+      b.p3Cycle = (b.p3Cycle + dt) % 11.2;
+      if (b.p3Cycle < prevCycle) {
+        b.p3BurstState = 'idle';
+        b.p3BurstCount = 0;
+      }
 
-      if (b.p3Cycle < 4.2) {
+      if (b.p3Cycle < 3.6) {
+        b.p3BurstState = 'idle';
         b.shootCd -= dt;
         if (b.shootCd <= 0) {
           b.shootCd = 0.88;
@@ -2265,7 +2317,47 @@
             });
           }
         }
-      } else if (b.p3Cycle >= 4.2 && b.p3Cycle < 7.2) {
+      } else if (b.p3Cycle >= 3.6 && b.p3Cycle < 6.4) {
+        // NEW P3 Attack: Orbital Starburst — clear 0.55s charge telegraph -> 2 staggered 12-petal slow radial rings!
+        if (b.p3BurstState === 'idle') {
+          b.p3BurstState = 'warn';
+          b.p3BurstTimer = 0.55;
+          b.p3BurstCount = 0;
+          pushShockwave(b.x, b.y - 10, 128, '#38e8ff', 0.45);
+          pushFloatText(b.x, b.y - 78, '⚠ 星环脉冲!', '#38e8ff', 14);
+          global.SoundFX.laserWarn();
+        } else if (b.p3BurstState === 'warn') {
+          b.p3BurstTimer -= dt;
+          if (b.p3BurstTimer <= 0) {
+            b.p3BurstState = 'fire';
+            b.p3BurstTimer = 0;
+          }
+        } else if (b.p3BurstState === 'fire') {
+          b.p3BurstTimer -= dt;
+          if (b.p3BurstTimer <= 0 && b.p3BurstCount < 2) {
+            const petals = 12;
+            const offset = b.p3BurstCount === 1 ? Math.PI / petals : 0;
+            const col = b.p3BurstCount === 0 ? '#38e8ff' : '#ffd166';
+            for (let k = 0; k < petals; k++) {
+              const a = (k / petals) * Math.PI * 2 + offset;
+              pushEnemyBullet({
+                x: b.x,
+                y: b.y - 12,
+                vx: Math.cos(a) * 148,
+                vy: Math.sin(a) * 148 + 38,
+                r: 6.2,
+                reflectable: false,
+                color: col
+              });
+            }
+            pushShockwave(b.x, b.y - 12, 110, col, 0.32);
+            state.shake = Math.max(state.shake, 4.5);
+            b.p3BurstCount++;
+            b.p3BurstTimer = 0.95;
+          }
+        }
+      } else if (b.p3Cycle >= 6.4 && b.p3Cycle < 9.6) {
+        b.p3BurstState = 'idle';
         b.orbCd -= dt;
         if (b.orbCd <= 0) {
           b.orbCd = 2.2;
@@ -2281,6 +2373,8 @@
             });
           }
         }
+      } else {
+        b.p3BurstState = 'idle';
       }
 
       // Escort UFOs in P3 (one drops a charge crystal when killed)
@@ -2291,9 +2385,9 @@
         createEnemy('ufo', Math.min(W - 52, b.x + 95), b.y + 10, { swayAmp: -34, vy: 76, dropCharge: false });
       }
 
-      // P3 single telegraphed tracking laser
+      // P3 single telegraphed tracking laser (fires during beat 3)
       b.laserTimer -= dt;
-      if (b.laserState === 'idle' && b.laserTimer <= 0 && b.p3Cycle >= 3.8 && b.p3Cycle < 7.0) {
+      if (b.laserState === 'idle' && b.laserTimer <= 0 && b.p3Cycle >= 6.4 && b.p3Cycle < 9.2) {
         b.laserState = 'warn';
         b.laserTimer = 0.9;
         b.laserLocked = false;
@@ -2326,6 +2420,7 @@
   }
 
   function updateEnemies(dt) {
+    const kissCharmed = Boolean(state.kissEvent && state.kissEvent.phase !== 'exit');
     for (let i = state.enemies.length - 1; i >= 0; i--) {
       const e = state.enemies[i];
       e.age += dt;
@@ -2342,26 +2437,33 @@
               e.aimX = state.player.x;
             }
           } else if (e.aiState === 'aim') {
-            e.aiTimer -= dt;
-            if (e.aiTimer > 0.2) e.aimX = state.player.x;
-            if (e.aiTimer <= 0) {
-              e.aiState = 'dive';
-              const ang = Math.atan2(state.player.y - e.y, e.aimX - e.x);
-              e.vx = Math.cos(ang) * 340;
-              e.vy = Math.max(240, Math.sin(ang) * 340);
+            if (!kissCharmed) {
+              e.aiTimer -= dt;
+              if (e.aiTimer > 0.2) e.aimX = state.player.x;
+              if (e.aiTimer <= 0) {
+                e.aiState = 'dive';
+                const ang = Math.atan2(state.player.y - e.y, e.aimX - e.x);
+                e.vx = Math.cos(ang) * 340;
+                e.vy = Math.max(240, Math.sin(ang) * 340);
+              }
             }
-          } else {
+          } else if (!kissCharmed) {
             e.x += e.vx * dt;
             e.y += e.vy * dt;
           }
         } else if (e.type === 'sniper') {
+          if (kissCharmed && (e.aiState === 'aim' || e.aiState === 'fire')) {
+            // Charmed by Flying Kiss dog-food: cancel active laser aim/beam immediately!
+            e.aiState = 'cooldown';
+            e.aiTimer = 2.0;
+          }
           if (e.aiState === 'enter') {
             e.y += e.vy * dt;
             if (e.y >= e.targetY) {
-              e.aiState = 'aim';
-              e.aiTimer = 1.3;
+              e.aiState = kissCharmed ? 'cooldown' : 'aim';
+              e.aiTimer = kissCharmed ? 1.5 : 1.3;
               e.aimX = state.player.x;
-              global.SoundFX.laserWarn();
+              if (!kissCharmed) global.SoundFX.laserWarn();
             }
           } else if (e.aiState === 'aim') {
             e.aiTimer -= dt;
@@ -2393,12 +2495,14 @@
               }
             }
           } else if (e.aiState === 'cooldown') {
-            e.aiTimer -= dt;
-            if (e.aiTimer <= 0) {
-              e.aiState = 'aim';
-              e.aiTimer = 1.35;
-              e.aimX = state.player.x;
-              global.SoundFX.laserWarn();
+            if (!kissCharmed) {
+              e.aiTimer -= dt;
+              if (e.aiTimer <= 0) {
+                e.aiState = 'aim';
+                e.aiTimer = 1.35;
+                e.aimX = state.player.x;
+                global.SoundFX.laserWarn();
+              }
             }
           } else {
             e.y -= 130 * dt;
@@ -2412,34 +2516,36 @@
           e.y += e.vy * dt;
           e.x = Math.max(28, Math.min(W - 28, e.baseX + Math.sin(e.age * e.swayFreq) * e.swayAmp));
 
-          e.shootCd -= dt;
-          // Fair fire window: never snipe right from top border (y > 48)
-          if (e.shootCd <= 0 && e.y > 48 && e.y < H * 0.64) {
-            if (e.type === 'shield_ufo') {
-              e.shootCd = 1.85;
-              for (let k = -1; k <= 1; k++) {
-                const ang = Math.PI / 2 + k * 0.28;
+          if (!kissCharmed) {
+            e.shootCd -= dt;
+            // Fair fire window: never snipe right from top border (y > 48)
+            if (e.shootCd <= 0 && e.y > 48 && e.y < H * 0.64) {
+              if (e.type === 'shield_ufo') {
+                e.shootCd = 1.85;
+                for (let k = -1; k <= 1; k++) {
+                  const ang = Math.PI / 2 + k * 0.28;
+                  pushEnemyBullet({
+                    x: e.x,
+                    y: e.y + 18,
+                    vx: Math.cos(ang) * 182,
+                    vy: Math.sin(ang) * 182,
+                    r: 6,
+                    reflectable: false,
+                    color: '#ff9f1c'
+                  });
+                }
+              } else {
+                e.shootCd = e.type === 'drone' ? 1.65 : 2.05;
+                const ang = Math.atan2(state.player.y - e.y, state.player.x - e.x);
                 pushEnemyBullet({
                   x: e.x,
-                  y: e.y + 18,
-                  vx: Math.cos(ang) * 182,
-                  vy: Math.sin(ang) * 182,
-                  r: 6,
-                  reflectable: false,
-                  color: '#ff9f1c'
+                  y: e.y + 16,
+                  vx: Math.cos(ang) * (e.type === 'drone' ? 172 : 188),
+                  vy: Math.sin(ang) * (e.type === 'drone' ? 172 : 188),
+                  r: e.type === 'drone' ? 13 : 5.5,
+                  reflectable: e.type === 'drone'
                 });
               }
-            } else {
-              e.shootCd = e.type === 'drone' ? 1.65 : 2.05;
-              const ang = Math.atan2(state.player.y - e.y, state.player.x - e.x);
-              pushEnemyBullet({
-                x: e.x,
-                y: e.y + 16,
-                vx: Math.cos(ang) * (e.type === 'drone' ? 172 : 188),
-                vy: Math.sin(ang) * (e.type === 'drone' ? 172 : 188),
-                r: e.type === 'drone' ? 13 : 5.5,
-                reflectable: e.type === 'drone'
-              });
             }
           }
         }
@@ -2616,21 +2722,10 @@
       b.y += b.vy * dt;
       let hit = false;
 
-      // Flying Kiss giant heart also clears normal enemy bullets in its path!
-      if (b.kind === 'kiss_heart') {
-        for (let k = state.enemyBullets.length - 1; k >= 0; k--) {
-          const eb = state.enemyBullets[k];
-          if (!eb.reflectable && Math.hypot(eb.x - b.x, eb.y - b.y) < b.r + eb.r + 8) {
-            state.enemyBullets.splice(k, 1);
-            spawnParticles(eb.x, eb.y, '#ff8fab', 3, 95);
-          }
-        }
-      }
-
       for (const e of state.enemies) {
         if (b.hitIds && b.hitIds.has(e)) continue;
         if (Math.abs(b.x - e.x) < e.w * 0.55 + b.r && Math.abs(b.y - e.y) < e.h * 0.55 + b.r) {
-          const heavyBreak = b.kind === 'opener' || b.kind === 'homerun' || b.kind === 'perfect_homerun' || b.kind === 'kiss_heart';
+          const heavyBreak = b.kind === 'opener' || b.kind === 'homerun' || b.kind === 'perfect_homerun';
           if (e.shieldHp > 0) {
             if (heavyBreak) {
               e.shieldHp = 0;
@@ -2646,11 +2741,11 @@
           spawnParticles(
             b.x,
             b.y,
-            b.kind === 'opener' ? '#72efdd' : b.kind === 'kiss_heart' || b.kind === 'peach' ? '#ff8fab' : '#ffffff',
+            b.kind === 'opener' ? '#72efdd' : b.kind === 'peach' ? '#ff8fab' : '#ffffff',
             5,
             110
           );
-          if (b.kind === 'opener' || b.kind === 'kiss_heart') {
+          if (b.kind === 'opener') {
             if (!b.hitIds) b.hitIds = new Set();
             b.hitIds.add(e);
           } else if (b.pierce && b.pierce > 0) {
@@ -2707,7 +2802,7 @@
                 }
               }
             } else {
-              spawnParticles(b.x, b.y, b.kind === 'peach' || b.kind === 'kiss_heart' ? '#ff8fab' : '#ffffff', 3, 75);
+              spawnParticles(b.x, b.y, b.kind === 'peach' ? '#ff8fab' : '#ffffff', 3, 75);
             }
           }
           hit = true;
@@ -2769,13 +2864,13 @@
   function syncActionUI() {
     const p = state.player;
     if (!p) return;
-    const pct = Math.floor(p.ultCharge);
+    const ready = p.ultCharge >= 99.5 && !state.cannon;
+    const pct = ready ? 100 : Math.floor(p.ultCharge);
     const pctText = pct + '%';
     if (pctText !== lastUltPctText) {
       lastUltPctText = pctText;
       ultPctEl.textContent = pctText;
     }
-    const ready = pct >= 100 && !state.cannon;
     if (ready !== lastUltReady) {
       lastUltReady = ready;
       btnUlt.disabled = !ready;
@@ -2881,480 +2976,7 @@
     }
   }
 
-  // --- American Comic-Book 4-Panel Intro Helpers ---
-  const comicWrapCache = new Map();
-  function wrapComicText(text, maxWidth, fontSize) {
-    const key = `${fontSize}|${maxWidth}|${text}`;
-    const cached = comicWrapCache.get(key);
-    if (cached) return cached;
-    ctx.save();
-    ctx.font = `800 ${fontSize}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-    const lines = [];
-    let line = '';
-    for (const ch of text) {
-      if (ctx.measureText(line + ch).width > maxWidth && line.length > 0) {
-        lines.push(line);
-        line = ch;
-      } else {
-        line += ch;
-      }
-    }
-    if (line) lines.push(line);
-    ctx.restore();
-    if (comicWrapCache.size > 64) comicWrapCache.clear();
-    comicWrapCache.set(key, lines);
-    return lines;
-  }
-
-  function drawComicBubble(x, y, w, text, tailX, tailDir = 'down', spiky = false) {
-    const fontSize = 13;
-    const lines = wrapComicText(text, w - 20, fontSize);
-    const lineH = 17;
-    const h = Math.max(36, lines.length * lineH + 14);
-
-    ctx.save();
-    // Comic drop shadow
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.85)';
-    ctx.beginPath();
-    ctx.roundRect(x + 3, y + 3, w, h, spiky ? 6 : 14);
-    ctx.fill();
-
-    // Main white bubble
-    ctx.fillStyle = spiky ? '#fff6cc' : '#ffffff';
-    ctx.strokeStyle = '#111111';
-    ctx.lineWidth = 2.8;
-    ctx.beginPath();
-    ctx.roundRect(x, y, w, h, spiky ? 6 : 14);
-    ctx.fill();
-    ctx.stroke();
-
-    // Speech pointer tail
-    if (tailX != null) {
-      ctx.beginPath();
-      if (tailDir === 'left') {
-        ctx.moveTo(x + 2, y + h * 0.45);
-        ctx.lineTo(x - 14, y + h * 0.62);
-        ctx.lineTo(x + 2, y + h * 0.76);
-      } else {
-        const tx = Math.max(x + 16, Math.min(x + w - 16, tailX));
-        ctx.moveTo(tx - 7, y + h - 1);
-        ctx.lineTo(tx - 12, y + h + 13);
-        ctx.lineTo(tx + 7, y + h - 1);
-      }
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-    }
-
-    // Bubble text
-    ctx.font = `800 ${fontSize}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-    ctx.fillStyle = '#141414';
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'top';
-    lines.forEach((ln, idx) => {
-      ctx.fillText(ln, x + 10, y + 8 + idx * lineH);
-    });
-    ctx.restore();
-  }
-
-  function drawComicStarburst(cx, cy, rOuter, rInner, text, fillColor = '#ffe600', textColor = '#d6002f') {
-    const spikes = 11;
-    ctx.save();
-    ctx.translate(cx, cy);
-    ctx.rotate(-0.12);
-    ctx.beginPath();
-    for (let i = 0; i < spikes * 2; i++) {
-      const r = i % 2 === 0 ? rOuter : rInner;
-      const a = (i * Math.PI) / spikes;
-      const px = Math.cos(a) * r;
-      const py = Math.sin(a) * r * 0.65;
-      if (i === 0) ctx.moveTo(px, py);
-      else ctx.lineTo(px, py);
-    }
-    ctx.closePath();
-    ctx.fillStyle = fillColor;
-    ctx.fill();
-    ctx.lineWidth = 2.6;
-    ctx.strokeStyle = '#111111';
-    ctx.stroke();
-
-    ctx.font = '900 12px "PingFang SC", "Microsoft YaHei", sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillStyle = textColor;
-    ctx.fillText(text, 0, 1);
-    ctx.restore();
-  }
-
-  const halftonePatternCache = new Map();
-  function drawComicHalftone(x, y, w, h, color) {
-    let pat = halftonePatternCache.get(color);
-    if (!pat && typeof document !== 'undefined') {
-      const tile = document.createElement('canvas');
-      tile.width = 16;
-      tile.height = 16;
-      const tctx = tile.getContext('2d');
-      if (tctx) {
-        tctx.fillStyle = color;
-        tctx.beginPath();
-        tctx.arc(8, 8, 2.1, 0, Math.PI * 2);
-        tctx.fill();
-        pat = ctx.createPattern(tile, 'repeat');
-        if (pat) halftonePatternCache.set(color, pat);
-      }
-    }
-    if (!pat) return;
-    ctx.save();
-    ctx.translate(x, y);
-    ctx.fillStyle = pat;
-    ctx.fillRect(0, 0, w, h);
-    ctx.restore();
-  }
-
-  function drawComicSpeedlines(cx, cy, radius, color) {
-    ctx.save();
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 2;
-    for (let i = 0; i < 22; i++) {
-      const a = (i / 22) * Math.PI * 2 + state.time * 0.25;
-      ctx.beginPath();
-      ctx.moveTo(cx + Math.cos(a) * 32, cy + Math.sin(a) * 32);
-      ctx.lineTo(cx + Math.cos(a) * radius, cy + Math.sin(a) * radius);
-      ctx.stroke();
-    }
-    ctx.restore();
-  }
-
-  function drawComicPanelBox(panelIdx, x, y, w, h, bgColor, drawArtFn) {
-    if (state.comicPanel < panelIdx) return;
-    const isCurrent = state.comicPanel === panelIdx;
-    const pop = isCurrent ? Math.min(1, state.comicPanelAge / 0.16) : 1;
-    const scale = 0.88 + 0.12 * pop;
-
-    ctx.save();
-    ctx.translate(x + w / 2, y + h / 2);
-    ctx.scale(scale, scale);
-    ctx.translate(-(x + w / 2), -(y + h / 2));
-
-    // Comic panel hard black shadow
-    ctx.fillStyle = '#111111';
-    ctx.fillRect(x + 5, y + 5, w, h);
-
-    // Clip to panel frame
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(x, y, w, h);
-    ctx.clip();
-
-    ctx.fillStyle = bgColor;
-    ctx.fillRect(x, y, w, h);
-
-    const customId = `intro_panel_${panelIdx}`;
-    if (global.SpriteBank.hasImage(customId)) {
-      global.SpriteBank.drawSprite(ctx, customId, x, y, w, h, { time: state.time });
-    } else {
-      drawArtFn(x, y, w, h);
-    }
-
-    ctx.restore();
-
-    // Thick American comic ink border
-    ctx.strokeStyle = '#111111';
-    ctx.lineWidth = 4;
-    ctx.strokeRect(x, y, w, h);
-    ctx.restore();
-  }
-
-  function drawComicCaption(x, y, text, bg = '#ffe600', fg = '#111111') {
-    ctx.save();
-    ctx.font = '900 12px "PingFang SC", "Microsoft YaHei", sans-serif';
-    const tw = ctx.measureText(text).width + 16;
-    ctx.fillStyle = bg;
-    ctx.strokeStyle = '#111111';
-    ctx.lineWidth = 2.5;
-    ctx.fillRect(x, y, tw, 24);
-    ctx.strokeRect(x, y, tw, 24);
-    ctx.fillStyle = fg;
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(text, x + 8, y + 12);
-    ctx.restore();
-  }
-
-  function drawIntro() {
-    const S = global.SpriteBank;
-    const C = global.CopyStore;
-    const t = state.time;
-
-    // Vintage American comic cream page background (overscan prevents shake edge gaps)
-    ctx.fillStyle = '#f6eed9';
-    ctx.fillRect(-20, -20, W + 40, H + 40);
-    drawComicHalftone(0, 0, W, H, 'rgba(17, 17, 17, 0.05)');
-
-    const px = 16;
-    const pw = W - 32;
-    const ph = 176;
-    const gap = 10;
-
-    // --- Panel 1: 纯上海外滩夜景（无冰雪王超人，BGM：夜上海） ---
-    const y1 = 16;
-    drawComicPanelBox(1, px, y1, pw, ph, '#0d1b3e', (x, y, w, h) => {
-      // Romantic retro Shanghai Bund night skyline
-      const sky = ctx.createLinearGradient(0, y, 0, y + h);
-      sky.addColorStop(0, '#091028');
-      sky.addColorStop(0.65, '#1d3266');
-      sky.addColorStop(1, '#31447a');
-      ctx.fillStyle = sky;
-      ctx.fillRect(x, y, w, h);
-      drawComicHalftone(x, y, w, h, 'rgba(255, 209, 102, 0.08)');
-      // Moon & neon glow
-      ctx.fillStyle = '#fff3b0';
-      ctx.beginPath();
-      ctx.arc(x + w - 46, y + 32, 16, 0, Math.PI * 2);
-      ctx.fill();
-      // City silhouette + Huangpu River shimmer
-      ctx.fillStyle = '#0e1733';
-      const bld = [[12, 72, 34], [52, 98, 36], [96, 60, 28], [292, 90, 36], [336, 118, 40], [382, 70, 30]];
-      for (const [bx, bh, bw] of bld) {
-        ctx.fillRect(x + bx, y + h - 28 - bh, bw, bh);
-      }
-      // Oriental Pearl shining peacefully in the center
-      S.drawSprite(ctx, 'boss_pearl_clean', x + w / 2 - 36, y + 18, 72, 138, { time: t });
-      ctx.fillStyle = '#132a5e';
-      ctx.fillRect(x, y + h - 28, w, 28);
-      ctx.fillStyle = 'rgba(255, 209, 102, 0.35)';
-      ctx.fillRect(x + 28, y + h - 18, 120, 3);
-      ctx.fillRect(x + 210, y + h - 11, 150, 3);
-      drawComicCaption(x + 8, y + 8, C.get('comic_1_cap'));
-      // Vintage narration box at bottom-left (no Snowman!)
-      drawComicBubble(x + 12, y + h - 52, 224, C.get('comic_1_say'), null, 'down', true);
-    });
-
-    // --- Panel 2: 冰雪王超人登场河南话自我介绍（顺延） ---
-    const y2 = y1 + ph + gap;
-    drawComicPanelBox(2, px, y2, pw, ph, '#ffd166', (x, y, w, h) => {
-      drawComicSpeedlines(x + 74, y + h * 0.6, 260, 'rgba(255, 110, 40, 0.25)');
-      drawComicHalftone(x, y, w, h, 'rgba(255, 70, 50, 0.1)');
-      ctx.fillStyle = '#1d3557';
-      ctx.fillRect(x, y + h - 26, w, 26);
-      S.drawSprite(ctx, 'boss_pearl_clean', x + w - 76, y + 26, 62, 130, { time: t });
-      S.drawSprite(ctx, 'player_snowman', x + 22, y + h - 106, 66, 86, { time: t, cape: false });
-      drawComicBubble(x + 98, y + 10, 232, C.get('comic_2_say'), x + 100, 'left');
-      const sfx2 = C.get('comic_2_sfx');
-      if (sfx2.length <= 6) {
-        drawComicStarburst(x + w - 48, y + h - 30, 42, 26, sfx2);
-      } else {
-        drawComicBubble(x + 102, y + 86, 224, sfx2, x + 104, 'left', true);
-      }
-    });
-
-    // --- Panel 3: 冰雪王超人给东方明珠拍照（顺延） ---
-    const y3 = y2 + ph + gap;
-    drawComicPanelBox(3, px, y3, pw, ph, '#48cae4', (x, y, w, h) => {
-      drawComicHalftone(x, y, w, h, 'rgba(0, 80, 160, 0.14)');
-      ctx.fillStyle = '#1b263b';
-      ctx.fillRect(x, y + h - 26, w, 26);
-      S.drawSprite(ctx, 'boss_pearl_clean', x + w - 96, y + 14, 72, 148, { time: t });
-      S.drawSprite(ctx, 'player_snowman', x + 28, y + h - 104, 62, 82, { time: t, cape: false });
-      // Little black camera + flash cone
-      ctx.fillStyle = '#111111';
-      ctx.fillRect(x + 88, y + h - 72, 24, 16);
-      ctx.fillStyle = '#90e0ef';
-      ctx.beginPath();
-      ctx.arc(x + 102, y + h - 64, 5, 0, Math.PI * 2);
-      ctx.fill();
-      const flashAlpha = state.comicPanel === 3 ? Math.max(0.15, 0.85 - state.comicPanelAge * 0.9) : 0.18;
-      ctx.fillStyle = `rgba(255, 255, 220, ${flashAlpha})`;
-      ctx.beginPath();
-      ctx.moveTo(x + 112, y + h - 64);
-      ctx.lineTo(x + w - 85, y + 16);
-      ctx.lineTo(x + w - 85, y + h - 24);
-      ctx.closePath();
-      ctx.fill();
-
-      drawComicBubble(x + 18, y + 16, 156, C.get('comic_3_say'), x + 62, 'down');
-      drawComicStarburst(x + 168, y + h - 42, 54, 34, C.get('comic_3_sfx'), '#ffffff', '#111111');
-    });
-
-    // --- Panel 4: 外星人劫走东方明珠（顺延，紧接外滩起飞小动画！） ---
-    const y4 = y3 + ph + gap;
-    drawComicPanelBox(4, px, y4, pw, ph, '#5a189a', (x, y, w, h) => {
-      drawComicSpeedlines(x + w - 95, y + 60, 280, 'rgba(255, 59, 92, 0.35)');
-      drawComicHalftone(x, y, w, h, 'rgba(255, 0, 128, 0.15)');
-      const lift = state.comicPanel === 4 ? Math.min(28, state.comicPanelAge * 24) : 28;
-      ctx.fillStyle = 'rgba(199, 125, 255, 0.35)';
-      ctx.beginPath();
-      ctx.moveTo(x + w - 115, y + 40);
-      ctx.lineTo(x + w - 55, y + 40);
-      ctx.lineTo(x + w - 20, y + h);
-      ctx.lineTo(x + w - 150, y + h);
-      ctx.closePath();
-      ctx.fill();
-      S.drawSprite(ctx, 'boss_pearl_alien', x + w - 122, y + 48 - lift, 74, 134, { time: t });
-      S.drawSprite(ctx, 'enemy_ufo', x + w - 128, y + 8, 86, 44, { time: t });
-      S.drawSprite(ctx, 'player_snowman', x + 18, y + h - 92, 58, 76, { time: t, cape: false });
-      drawComicCaption(x + 8, y + 8, C.get('comic_4_cap'), '#ff3b5c', '#ffffff');
-      drawComicBubble(x + 86, y + 38, 212, C.get('comic_4_say'), x + 88, 'left', true);
-      drawComicStarburst(x + w - 146, y + h - 30, 52, 32, C.get('comic_4_sfx'), '#ffe600', '#d6002f');
-    });
-
-    // Subtle tap-to-next hint at bottom-left
-    S.drawLabel(ctx, C.get('comic_tap_hint'), 112, H - 14, '#111111', 11);
-  }
-
-  function drawLaunchCutscene() {
-    const t = state.phaseTime;
-    const S = global.SpriteBank;
-    const C = global.CopyStore;
-
-    // Oriental Pearl lifting off after t = 2.4s
-    const lift = t > 2.4 ? Math.pow(t - 2.4, 2) * 200 : 0;
-    const pearlY = H - 310 - lift;
-    S.drawSprite(ctx, t > 1.8 ? 'boss_pearl_alien' : 'boss_pearl_clean', W / 2 - 66, pearlY, 132, 240, { time: state.time });
-
-    // UFO tractor beam descending
-    const ufoY = t < 1.1 ? -40 + t * 140 : 114 - lift;
-    S.drawSprite(ctx, 'enemy_ufo', W / 2 - 44, ufoY, 88, 52, { time: state.time });
-    if (t > 0.5 && t < 4.3) {
-      ctx.fillStyle = 'rgba(199, 125, 255, 0.28)';
-      ctx.beginPath();
-      ctx.moveTo(W / 2 - 26, ufoY + 42);
-      ctx.lineTo(W / 2 + 26, ufoY + 42);
-      ctx.lineTo(W / 2 + 86, pearlY + 240);
-      ctx.lineTo(W / 2 - 86, pearlY + 240);
-      ctx.closePath();
-      ctx.fill();
-    }
-
-    // Snowman puts on Superman cape at t = 4.15s and blasts upward!
-    const capeOn = t >= 4.15;
-    const chaseLift = t > 5.2 ? Math.pow(t - 5.2, 2) * 440 : 0;
-    S.drawSprite(ctx, 'player_snowman', 70, H - 140 - chaseLift, 54, 70, {
-      time: state.time,
-      cape: capeOn
-    });
-    if (t >= 4.15 && t < 5.3) {
-      S.drawLabel(ctx, '唰！披上超人披风！', 110, H - 155, '#ffd166', 13);
-    }
-
-    if (t >= 0.15) {
-      const line = t < 4.15 ? C.get('intro_launch_2') : C.get('intro_launch_3');
-      drawDialogBox(line, 58);
-    }
-  }
-
-  function drawEndingWin() {
-    const t = state.phaseTime;
-    const S = global.SpriteBank;
-    const C = global.CopyStore;
-    const isHiddenZZ = isHiddenZhengzhouEnding();
-    const bgId = isHiddenZZ ? 'bg_zhengzhou' : 'bg_shanghai';
-
-    // Target landing spot for Oriental Pearl (aligned with the reserved gap in each 9:16 night illustration)
-    const pearlCx = isHiddenZZ ? W * 0.37 : W * 0.43;
-    const pearlBaseY = isHiddenZZ ? H * 0.805 : H * 0.77;
-    const pearlW = 108;
-    const pearlH = isHiddenZZ ? 242 : 250;
-
-    // Fade in full 9:16 destination night scene (with 16px overscan so slam shake never shows black edges)!
-    const cityProgress = Math.min(1, Math.max(0, (t - 1.8) / 1.35));
-    const ease = 1 - Math.pow(1 - cityProgress, 3);
-    if (cityProgress > 0) {
-      if (S.hasImage(bgId)) {
-        ctx.save();
-        ctx.globalAlpha = ease;
-        const slideY = (1 - ease) * 48;
-        S.drawSprite(ctx, bgId, -16, slideY - 16, W + 32, H + 32, { time: state.time });
-        ctx.restore();
-      } else {
-        const cityY = H - ease * 410;
-        S.drawSprite(ctx, bgId, -16, cityY, W + 32, 426, { time: state.time });
-      }
-    }
-
-    if (t < 2.8) {
-      // Alien UFO panicking, wobbling, and fleeing upward so player has plenty of time to read its line!
-      const fleeY = 148 - t * 62;
-      const panicX = W / 2 - 38 + t * 34 + Math.sin(t * 26) * 10;
-      S.drawSprite(ctx, 'boss_pearl_clean', W / 2 - 66, 175, 132, 240, { time: state.time });
-      S.drawSprite(ctx, 'enemy_ufo', panicX, fleeY, 76, 44, { time: state.time });
-      drawDialogBox(C.get('end_win_1'), 76);
-    } else if (t < 5.0) {
-      // Snowman princess-carrying Oriental Pearl down toward the target city slot!
-      const p = (t - 2.8) / 2.2;
-      const carryX = W / 2 + (pearlCx - W / 2) * p;
-      const carryY = 140 + p * (pearlBaseY - 120 - 140);
-      S.drawSprite(ctx, 'ending_princess_carry', carryX - 96, carryY, 192, 128, { time: state.time });
-      drawDialogBox(C.get(isHiddenZZ ? 'end_win_2_zz' : 'end_win_2_sh'), 76);
-    } else {
-      // Planted upright right in the reserved spot in Zhengzhou (hidden) or Shanghai Lujiazui (normal)!
-      const slamT = t - 5.0;
-      const slamOffset = slamT < 0.08 ? -26 * (1 - slamT / 0.08) : slamT < 0.28 ? Math.sin(((slamT - 0.08) / 0.2) * Math.PI) * -9 : 0;
-      S.drawSprite(ctx, 'boss_pearl_clean', pearlCx - pearlW / 2, pearlBaseY - pearlH + slamOffset, pearlW, pearlH, { time: state.time });
-      const snowX = isHiddenZZ ? pearlCx + 52 : pearlCx + 56;
-      S.drawSprite(ctx, 'player_snowman', snowX - 24, pearlBaseY - 62, 48, 64, { time: state.time, cape: true });
-      // Expanding ground shockwave ring on impact
-      if (slamT < 0.55) {
-        const ringP = slamT / 0.55;
-        ctx.save();
-        ctx.strokeStyle = `rgba(255, 224, 130, ${(1 - ringP) * 0.85})`;
-        ctx.lineWidth = 4 * (1 - ringP * 0.6);
-        ctx.beginPath();
-        ctx.ellipse(pearlCx, pearlBaseY, 26 + ringP * 92, 8 + ringP * 20, 0, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.restore();
-      }
-      if (t < 6.0) {
-        S.drawLabel(ctx, isHiddenZZ ? '轰隆！稳稳插在郑州！' : '轰隆！完美归位陆家嘴！', pearlCx, pearlBaseY - pearlH - 18, '#ffd166', 14);
-      }
-    }
-
-    // Impact dust particles
-    if (state.particles.length) {
-      ctx.save();
-      for (const pt of state.particles) {
-        ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
-        ctx.fillStyle = pt.color;
-        ctx.beginPath();
-        ctx.arc(pt.x, pt.y, pt.r, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      ctx.restore();
-    }
-
-    // Confetti
-    for (const cf of state.confetti) {
-      ctx.save();
-      ctx.translate(cf.x, cf.y);
-      ctx.rotate(cf.rot);
-      ctx.fillStyle = cf.color;
-      ctx.fillRect(-cf.size / 2, -cf.size / 2, cf.size, cf.size * 0.6);
-      ctx.restore();
-    }
-  }
-
-  function drawDialogBox(text, y) {
-    const lines = String(text || '').split('\n').filter((ln) => ln.length > 0);
-    const boxH = lines.length > 1 ? 62 : 54;
-    ctx.save();
-    ctx.fillStyle = 'rgba(10, 15, 34, 0.86)';
-    ctx.strokeStyle = '#ffd166';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.roundRect(18, y, W - 36, boxH, 14);
-    ctx.fill();
-    ctx.stroke();
-    if (lines.length <= 1) {
-      global.SpriteBank.drawLabel(ctx, lines[0] || '', W / 2, y + boxH / 2, '#ffffff', 14);
-    } else {
-      const lineH = 21;
-      const startY = y + boxH / 2 - ((lines.length - 1) * lineH) / 2;
-      lines.forEach((ln, idx) => {
-        global.SpriteBank.drawLabel(ctx, ln, W / 2, startY + idx * lineH, '#ffffff', 14);
-      });
-    }
-    ctx.restore();
-  }
+  // Cutscenes (4-panel comic intro, Bund launch & dual endings) live in src/cutscenes.js
 
   function drawGameplay() {
     const S = global.SpriteBank;
@@ -3504,6 +3126,16 @@
     // Boss (passes phase / stun / vulnerable flags so component destruction shows visually!)
     if (state.boss) {
       const b = state.boss;
+      // P3 Orbital Starburst charge telegraph halo
+      if (b.phase === 3 && b.p3BurstState === 'warn') {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(56, 232, 255, 0.92)';
+        ctx.lineWidth = 3.5;
+        ctx.beginPath();
+        ctx.arc(b.x, b.y - 12, 36 + Math.max(0, b.p3BurstTimer) * 90, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
       S.drawSprite(ctx, 'boss_pearl_alien', b.x - b.w / 2, b.y - b.h / 2, b.w, b.h, {
         time: state.time,
         flash: b.flash > 0,
@@ -3514,6 +3146,7 @@
     }
 
     // Enemies
+    const kissCharmedDraw = Boolean(state.kissEvent && state.kissEvent.phase !== 'exit');
     for (const e of state.enemies) {
       const eSprite =
         e.type === 'drone'
@@ -3529,6 +3162,9 @@
         time: state.time,
         flash: e.flash > 0
       });
+      if (kissCharmedDraw) {
+        S.drawLabel(ctx, '💗', e.x, e.y - e.h / 2 - 12, '#ff8fab', 13);
+      }
       // Hexagonal shield ring for shielded elites
       if (e.shieldHp > 0) {
         ctx.save();
@@ -3607,28 +3243,10 @@
       S.drawSprite(ctx, 'prop_guangxi_cannon', cx - 58, cy - 46, 116, 92, { time: state.time });
     }
 
-    // Player bullets (Snowballs / Peaches / Reflected Homerun Orbs / SWFC Bottle Opener / Flying Kiss Hearts)
+    // Player bullets (Snowballs / Peaches / Reflected Homerun Orbs / SWFC Bottle Opener)
     for (const b of state.playerBullets) {
       if (b.kind === 'opener') {
         S.drawSprite(ctx, 'prop_lujiazui_opener', b.x - 28, b.y - 68, 56, 136, { time: state.time });
-      } else if (b.kind === 'kiss_heart') {
-        ctx.save();
-        ctx.translate(b.x, b.y);
-        ctx.fillStyle = 'rgba(255, 77, 109, 0.28)';
-        ctx.beginPath();
-        ctx.arc(0, 0, b.r + 8, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = '#ff4d6d';
-        ctx.strokeStyle = '#ffe5ec';
-        ctx.lineWidth = 2.5;
-        ctx.beginPath();
-        ctx.moveTo(0, b.r * 0.85);
-        ctx.bezierCurveTo(-b.r * 1.25, b.r * 0.1, -b.r * 1.1, -b.r * 0.95, 0, -b.r * 0.3);
-        ctx.bezierCurveTo(b.r * 1.1, -b.r * 0.95, b.r * 1.25, b.r * 0.1, 0, b.r * 0.85);
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-        ctx.restore();
       } else if (b.kind === 'homerun' || b.kind === 'perfect_homerun') {
         ctx.fillStyle = b.kind === 'perfect_homerun' ? '#ffd166' : '#38e8ff';
         ctx.beginPath();
@@ -4146,6 +3764,55 @@
       S.drawLabel(ctx, '外星巡逻母舰 (击破掉火力核心)', W / 2, 79, '#ffffff', 11);
     }
 
+    // Minimal altitude progress bar during Ascent (never spoils Boss phases!)
+    if (state.mode === 'ASCENT') {
+      const pct = Math.max(0, Math.min(1, state.ascentTime / state.ascentDuration));
+      const barX = 24;
+      const barW = W - 48;
+      const barY = H - 22;
+      ctx.save();
+      ctx.fillStyle = 'rgba(10, 15, 34, 0.65)';
+      ctx.beginPath();
+      ctx.roundRect(barX - 6, barY - 12, barW + 12, 24, 10);
+      ctx.fill();
+
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.2)';
+      ctx.beginPath();
+      ctx.roundRect(barX, barY, barW, 5, 3);
+      ctx.fill();
+
+      ctx.fillStyle = state.miniBoss ? '#ff4d6d' : '#38e8ff';
+      ctx.beginPath();
+      ctx.roundRect(barX, barY, barW * pct, 5, 3);
+      ctx.fill();
+
+      const stages = [
+        { p: 0.0, label: '外滩' },
+        { p: 0.33, label: '云层' },
+        { p: 0.66, label: '平流层' },
+        { p: 1.0, label: '深空' }
+      ];
+      ctx.font = '700 9px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'bottom';
+      for (const st of stages) {
+        const sx = barX + barW * st.p;
+        ctx.fillStyle = pct >= st.p ? '#ffd166' : 'rgba(255, 255, 255, 0.55)';
+        ctx.fillText(st.label, sx, barY - 2);
+      }
+
+      // Moving altitude pip
+      const pipX = barX + barW * pct;
+      ctx.fillStyle = '#ffffff';
+      ctx.strokeStyle = state.miniBoss ? '#ff4d6d' : '#ffd166';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(pipX, barY + 2.5, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+
     // Main Boss HP bar (single active bar shown; do not spoil remaining phase bars)
     if (state.mode === 'BOSS' && state.boss) {
       const b = state.boss;
@@ -4230,13 +3897,13 @@
         global.SpriteBank.drawSprite(ctx, 'boss_pearl_clean', W / 2 - 58, H - 300, 116, 230, { time: state.time });
         global.SpriteBank.drawSprite(ctx, 'player_snowman', 72, H - 150, 52, 68, { time: state.time, cape: true });
       } else if (state.mode === 'INTRO') {
-        drawIntro();
+        global.SnowkingCutscenes.drawIntro(ctx, W, H, state);
       } else if (state.mode === 'INTRO_LAUNCH') {
-        drawLaunchCutscene();
+        global.SnowkingCutscenes.drawLaunchCutscene(ctx, W, H, state);
       } else if (state.mode === 'ASCENT' || state.mode === 'BOSS') {
         drawGameplay();
       } else if (state.mode === 'ENDING_WIN') {
-        drawEndingWin();
+        global.SnowkingCutscenes.drawEndingWin(ctx, W, H, state, isHiddenZhengzhouEnding());
       } else if (state.mode === 'ENDING_LOSE') {
         drawGameplay();
       }
@@ -4396,6 +4063,82 @@
     global.SoundFX.unlock();
     triggerUlt();
   });
+
+  // --- Mobile Tilt (DeviceOrientation) Control with auto grip calibration & ±3° deadzone ---
+  function handleDeviceOrientation(e) {
+    if (!tilt.enabled) return;
+    const g = e && typeof e.gamma === 'number' && Number.isFinite(e.gamma) ? e.gamma : null;
+    const b = e && typeof e.beta === 'number' && Number.isFinite(e.beta) ? e.beta : null;
+    if (g === null || b === null) return;
+    if (tilt.baseGamma === null || tilt.baseBeta === null) {
+      tilt.baseGamma = g;
+      tilt.baseBeta = b;
+    }
+    const dg = g - tilt.baseGamma;
+    const db = b - tilt.baseBeta;
+    const dead = 3.0;
+    const mapAxis = (delta, maxDeg) => {
+      if (Math.abs(delta) <= dead) return 0;
+      const sign = delta > 0 ? 1 : -1;
+      return sign * Math.min(1, (Math.abs(delta) - dead) / (maxDeg - dead));
+    };
+    const targetDx = mapAxis(dg, 22);
+    const targetDy = mapAxis(db, 20);
+    // Smooth low-pass filter to keep Snowman flight silky without jitter
+    tilt.dx += (targetDx - tilt.dx) * 0.28;
+    tilt.dy += (targetDy - tilt.dy) * 0.28;
+  }
+
+  function setTiltEnabled(enable) {
+    tilt.enabled = !!enable;
+    tilt.baseGamma = null;
+    tilt.baseBeta = null;
+    tilt.dx = 0;
+    tilt.dy = 0;
+    if (btnTilt) {
+      btnTilt.classList.toggle('active', tilt.enabled);
+      btnTilt.title = tilt.enabled ? '倾斜操控已开启（点击关闭/重校准）' : '手机倾斜操控开关';
+    }
+    if (tilt.enabled && !tilt.listening) {
+      tilt.listening = true;
+      window.addEventListener('deviceorientation', handleDeviceOrientation);
+    }
+    if (tilt.enabled) {
+      showBanner('📱 倾斜操控已开启', '已自动校准当前握姿，轻倾手机走位！', 2.0);
+    } else {
+      showBanner('📱 倾斜操控已关闭', '恢复单指滑动走位', 1.6);
+    }
+  }
+
+  if (btnTilt) {
+    btnTilt.addEventListener('click', () => {
+      global.SoundFX.unlock();
+      if (tilt.enabled) {
+        setTiltEnabled(false);
+        return;
+      }
+      if (!tilt.supported) {
+        showBanner('当前设备不支持倾斜传感器', '请在手机浏览器（HTTPS）中体验倾斜模式', 2.2);
+        return;
+      }
+      const DOE = window.DeviceOrientationEvent;
+      if (DOE && typeof DOE.requestPermission === 'function') {
+        DOE.requestPermission()
+          .then((res) => {
+            if (res === 'granted') {
+              setTiltEnabled(true);
+            } else {
+              showBanner('未获得传感器权限', '请在系统/浏览器设置中允许动作与方向访问', 2.2);
+            }
+          })
+          .catch(() => {
+            showBanner('倾斜授权失败', '请确认通过 HTTPS 打开页面并允许传感器权限', 2.2);
+          });
+      } else {
+        setTiltEnabled(true);
+      }
+    });
+  }
 
   btnMute.addEventListener('click', () => {
     const next = !global.SoundFX.isMuted();

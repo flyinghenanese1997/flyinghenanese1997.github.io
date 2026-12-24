@@ -2,6 +2,7 @@
   let ctx = null;
   let masterOut = null;
   let towerNoiseBuf = null;
+  let hatNoiseBuf = null;
   let muted = false;
   let pausedByVisibility = false;
   const lastSfxMs = {};
@@ -105,7 +106,7 @@
       cfg.failed = true;
     }
   }
-  const AUDIO_VER = global.APP_VERSION || '20261218d';
+  const AUDIO_VER = global.APP_VERSION || '20261224a';
   probeCustomTrack('yeshanghai', `./assets/audio/ye_shanghai.mp3?v=${AUDIO_VER}`);
   probeCustomTrack('susanna', `./assets/audio/oh_susanna.mp3?v=${AUDIO_VER}`);
 
@@ -113,6 +114,8 @@
     playing: false,
     track: 'susanna', // 'yeshanghai' | 'susanna'
     tempoMult: 1.0,
+    intensity: 0, // 0: normal ascent, 1: miniboss / boss P1-P2, 2: boss P3 climax
+    loopCount: 0,
     melodyIdx: 0,
     nextMelodyTime: 0,
     beatIdx: 0,
@@ -154,6 +157,7 @@
         ctx = null;
         masterOut = null;
         towerNoiseBuf = null;
+        hatNoiseBuf = null;
       }
       if (!ctx) {
         const AudioCtx = global.AudioContext || global.webkitAudioContext;
@@ -181,6 +185,7 @@
         }
         masterOut = gain;
         towerNoiseBuf = null;
+        hatNoiseBuf = null;
       }
       if (fromUserGesture && ctx.state !== 'running') {
         // iOS Safari / WeChat WKWebView requires starting a buffer source inside a user gesture to unlock Web Audio
@@ -251,6 +256,49 @@
     } catch (_e) {}
   }
 
+  function scheduleKickAt(time, peakGain = 0.095) {
+    if (!ctx || !masterOut || muted || ctx.state !== 'running') return;
+    try {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(145, time);
+      osc.frequency.exponentialRampToValueAtTime(42, time + 0.11);
+      gain.gain.setValueAtTime(peakGain, time);
+      gain.gain.exponentialRampToValueAtTime(0.0005, time + 0.13);
+      osc.connect(gain);
+      gain.connect(masterOut);
+      osc.start(time);
+      osc.stop(time + 0.14);
+    } catch (_e) {}
+  }
+
+  function scheduleHatAt(time, dur = 0.045, peakGain = 0.032, hpFreq = 5200) {
+    if (!ctx || !masterOut || muted || ctx.state !== 'running') return;
+    try {
+      if (!hatNoiseBuf) {
+        const bufSize = Math.floor(ctx.sampleRate * 0.12);
+        const buf = ctx.createBuffer(1, bufSize, ctx.sampleRate);
+        const data = buf.getChannelData(0);
+        for (let i = 0; i < bufSize; i++) data[i] = Math.random() * 2 - 1;
+        hatNoiseBuf = buf;
+      }
+      const src = ctx.createBufferSource();
+      src.buffer = hatNoiseBuf;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'highpass';
+      filter.frequency.setValueAtTime(hpFreq, time);
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(peakGain, time);
+      gain.gain.exponentialRampToValueAtTime(0.0005, time + dur);
+      src.connect(filter);
+      filter.connect(gain);
+      gain.connect(masterOut);
+      src.start(time);
+      src.stop(time + dur + 0.01);
+    } catch (_e) {}
+  }
+
   function stopAllCustomAudio(resetTime = true) {
     for (const key of Object.keys(customAudio)) {
       const el = customAudio[key].el;
@@ -293,13 +341,28 @@
             scheduleAt(bgm.nextMelodyTime, NOTE_FREQ(midi), dur * 0.92, 'sine', 0.085);
             scheduleAt(bgm.nextMelodyTime, NOTE_FREQ(midi), dur * 0.85, 'triangle', 0.032);
           } else {
-            // Bouncy 8-bit chiptune Oh! Susanna lead
-            scheduleAt(bgm.nextMelodyTime, NOTE_FREQ(midi), dur * 0.84, 'triangle', 0.068);
-            scheduleAt(bgm.nextMelodyTime, NOTE_FREQ(midi), dur * 0.55, 'square', 0.022);
+            // Alternating A / B arrangement every full 64-beat cycle so 3-4 min runs stay fresh!
+            const isVarB = bgm.loopCount % 2 === 1;
+            const leadMidi = isVarB ? midi + 12 : midi;
+            if (isVarB) {
+              // B-section: bright music-box / arcade bell high-octave sparkle + warm harmony
+              scheduleAt(bgm.nextMelodyTime, NOTE_FREQ(leadMidi), dur * 0.7, 'sine', 0.056);
+              scheduleAt(bgm.nextMelodyTime, NOTE_FREQ(midi), dur * 0.82, 'triangle', 0.044);
+              if (beats >= 1.0 && bgm.intensity >= 1) {
+                scheduleAt(bgm.nextMelodyTime + dur * 0.5, NOTE_FREQ(leadMidi - 5), dur * 0.38, 'triangle', 0.022);
+              }
+            } else {
+              // A-section: classic bouncy 8-bit chiptune Oh! Susanna lead
+              scheduleAt(bgm.nextMelodyTime, NOTE_FREQ(midi), dur * 0.84, 'triangle', 0.068);
+              scheduleAt(bgm.nextMelodyTime, NOTE_FREQ(midi), dur * 0.55, 'square', bgm.intensity >= 2 ? 0.028 : 0.022);
+            }
           }
         }
         bgm.nextMelodyTime += dur;
         bgm.melodyIdx = (bgm.melodyIdx + 1) % melody.length;
+        if (bgm.melodyIdx === 0 && !isJazz) {
+          bgm.loopCount++;
+        }
       }
 
       guard = 0;
@@ -319,13 +382,28 @@
             scheduleAt(bgm.nextBeatTime, NOTE_FREQ(c2), beatSec * 0.45, 'triangle', 0.02);
           }
         } else {
+          // Bass & chord groove
           if (beatInBar === 0) {
-            scheduleAt(bgm.nextBeatTime, NOTE_FREQ(rootMidi), beatSec * 0.72, 'triangle', 0.055);
+            scheduleAt(bgm.nextBeatTime, NOTE_FREQ(rootMidi), beatSec * 0.72, 'triangle', 0.058);
+            scheduleKickAt(bgm.nextBeatTime, bgm.intensity >= 1 ? 0.105 : 0.07);
           } else if (beatInBar === 2) {
-            scheduleAt(bgm.nextBeatTime, NOTE_FREQ(rootMidi + 7), beatSec * 0.72, 'triangle', 0.048);
+            scheduleAt(bgm.nextBeatTime, NOTE_FREQ(rootMidi + 7), beatSec * 0.72, 'triangle', 0.05);
+            if (bgm.intensity >= 1) scheduleKickAt(bgm.nextBeatTime, 0.088);
           } else {
             scheduleAt(bgm.nextBeatTime, NOTE_FREQ(c1), beatSec * 0.35, 'triangle', 0.025);
             scheduleAt(bgm.nextBeatTime, NOTE_FREQ(c2), beatSec * 0.35, 'triangle', 0.022);
+            // Crisp snare / hi-hat backbeat on beats 2 & 4
+            scheduleHatAt(bgm.nextBeatTime, 0.055, bgm.intensity >= 1 ? 0.042 : 0.026, 2800);
+          }
+
+          // Off-beat sparkle hi-hat + P3 climax driving arpeggio layer!
+          if (bgm.intensity >= 1) {
+            scheduleHatAt(bgm.nextBeatTime + beatSec * 0.5, 0.032, 0.024, 6200);
+          }
+          if (bgm.intensity >= 2) {
+            const arpNotes = [rootMidi + 12, c1 + 12, c2 + 12, c1 + 12];
+            scheduleAt(bgm.nextBeatTime, NOTE_FREQ(arpNotes[beatInBar]), beatSec * 0.42, 'square', 0.015);
+            scheduleAt(bgm.nextBeatTime + beatSec * 0.5, NOTE_FREQ(arpNotes[(beatInBar + 1) % 4]), beatSec * 0.4, 'square', 0.013);
           }
         }
 
@@ -347,6 +425,7 @@
 
     const isJazz = track === 'yeshanghai';
     const beatSec = 60 / ((isJazz ? 108 : 152) * (isJazz ? 1.0 : bgm.tempoMult));
+    bgm.loopCount = 0;
     bgm.melodyIdx = 0;
     bgm.beatIdx = 0;
     bgm.nextMelodyTime = c.currentTime + 0.05;
@@ -449,6 +528,10 @@
 
     setBgmTempo(mult) {
       bgm.tempoMult = mult || 1.0;
+    },
+
+    setBgmIntensity(level) {
+      bgm.intensity = Math.max(0, Math.min(2, Number(level) || 0));
     },
 
     setMuted(flag) {

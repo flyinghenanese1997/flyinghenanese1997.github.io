@@ -281,7 +281,7 @@
             (location.hostname === '127.0.0.1' ||
               location.hostname === 'localhost' ||
               new URLSearchParams(location.search).get('debug') === '1'));
-        const ver = isDevOrDebug ? Date.now() : (global.APP_VERSION || '20261218d');
+        const ver = isDevOrDebug ? Date.now() : (global.APP_VERSION || '20261224a');
         const fetchOpts = isDevOrDebug ? { cache: 'no-store' } : {};
         let controller = null;
         if (typeof AbortController === 'function') {

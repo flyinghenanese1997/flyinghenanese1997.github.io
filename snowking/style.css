@@ -108,6 +108,12 @@ html, body {
   transform: scale(0.94);
 }
 
+.tool-btn.active {
+  border-color: var(--accent-cyan);
+  background: rgba(56, 232, 255, 0.28);
+  box-shadow: 0 0 12px rgba(56, 232, 255, 0.55);
+}
+
 /* Prototype test bar */
 #debug-bar {
   position: absolute;
@@ -189,8 +195,8 @@ html, body {
 }
 
 @keyframes pulse-ult {
-  from { box-shadow: 0 0 10px rgba(255, 209, 102, 0.6); transform: scale(1); }
-  to { box-shadow: 0 0 26px rgba(255, 209, 102, 1); transform: scale(1.06); }
+  from { box-shadow: 0 0 10px rgba(255, 209, 102, 0.65); }
+  to { box-shadow: 0 0 28px rgba(255, 209, 102, 1), 0 0 0 4px rgba(255, 209, 102, 0.32); }
 }
 
 .action-icon {
