@@ -3,7 +3,7 @@
     ui_title: '雪王大战上海滩',
     ui_subtitle: '冰雪王超人紧急出动：从外星人手里救回东方明珠！',
     ui_start_btn: '披上披风，出发！',
-    ui_tip_mobile: '单指滑动走位 · 自动扔雪球 · 右下角放大招',
+    ui_tip_mobile: '倾斜/单指滑动走位 · 自动扔雪球 · 右下角放大招',
     ui_tip_pc: '方向键/WASD移动 · 空格挥棒弹反 · K键放神炮',
     ui_btn_ult: '发射神炮',
     ui_skip: '跳过 >>',
@@ -35,10 +35,10 @@
     banner_guangxi_title: '【广西神秘驰援】充能完毕！',
     banner_guangxi_sub: '要释放了！',
     banner_gates_title: '【跨省补给站】二选一穿门强化！',
-    banner_gates_sub: '左穿大秋裤护盾震波，右穿大铜钱火力速充！',
+    banner_gates_sub: '左穿大秋裤丝滑穿弹，右穿大铜钱火力速充！',
     banner_gates2_title: '【三件套二选一】强力支援空降！',
     banner_gates2_sub: '左选陆家嘴破防爆发，右选福禄寿三老头护体！',
-    gate_left_label: '苏州大秋裤：丝滑+护盾震波',
+    gate_left_label: '苏州大秋裤：丝滑+穿弹虚化',
     gate_right_label: '沈阳大铜钱：火力+速充大招',
     gate2_left_label: '陆家嘴三件套',
     gate2_right_label: '福禄寿三件套',
@@ -173,10 +173,11 @@
     dm_miniboss_6: '冲冲冲！拿下火力核心！',
 
     dm_qiuku_1: '苏州人民发来贺电！',
-    dm_qiuku_2: '穿上苏州大秋裤！丝滑加护甲！',
+    dm_qiuku_2: '穿上苏州大秋裤！丝滑滑步穿弹！',
     dm_qiuku_3: '秋裤战甲启动！',
     dm_qiuku_4: '哈哈哈哈哈大秋裤护体',
     dm_qiuku_5: 'wwwwww',
+    dm_qiuku_6: '秋裤丝滑到子弹都挂不住',
 
     dm_coin_1: '沈阳人民发来贺电！',
     dm_coin_2: '穿过沈阳大铜钱！雪球火力升级！',
@@ -236,7 +237,7 @@
     boss_appear: '警告！被外星人魔改的「星际东方明珠」出现了！',
     boss_p1_say: '外星人：“见识一下魔改三球战舰的推进力吧！”',
     boss_p2_break: '底部外星推进器已清除！小心中球的外星能量球！',
-    boss_p2_hint: '北京大裤衩助推上线！超音速撞碎普通弹幕，躲好螺旋与紫球！',
+    boss_p2_hint: '广州塔棒球棍空投上线！快接住把紫色能量球抽回去！',
     boss_p3_break: '触手已清理！塔顶 UFO 控制舱暴露，准备终结它！',
     boss_p3_ult: '广西驰援充能 +20%！攒满能量发射阿姆斯特朗炮！',
 
@@ -281,7 +282,7 @@
             (location.hostname === '127.0.0.1' ||
               location.hostname === 'localhost' ||
               new URLSearchParams(location.search).get('debug') === '1'));
-        const ver = isDevOrDebug ? Date.now() : (global.APP_VERSION || '20261224a');
+        const ver = isDevOrDebug ? Date.now() : (global.APP_VERSION || '20261224b');
         const fetchOpts = isDevOrDebug ? { cache: 'no-store' } : {};
         let controller = null;
         if (typeof AbortController === 'function') {

@@ -67,8 +67,15 @@
   const tilt = {
     enabled: false,
     supported: typeof window !== 'undefined' && 'DeviceOrientationEvent' in window,
+    needsPermission:
+      typeof window !== 'undefined' &&
+      typeof window.DeviceOrientationEvent !== 'undefined' &&
+      typeof window.DeviceOrientationEvent.requestPermission === 'function',
+    userDisabled: false,
+    hasData: false,
     baseGamma: null,
     baseBeta: null,
+    lastValidGamma: 0,
     dx: 0,
     dy: 0,
     listening: false
@@ -191,6 +198,8 @@
       y: H - 140,
       vx: 0,
       vy: 0,
+      smoothVx: 0,
+      smoothVy: 0,
       tiltAngle: 0,
       afterimages: [],
       w: 48,
@@ -215,6 +224,10 @@
       whiskTimer: 0,
       cctvTimer: 0,
       sonicActive: false,
+      qiukuSlipTimer: 0,
+      qiukuSlipCd: 0,
+      qiukuSlipSlippedAny: false,
+      qiukuAfterimageCd: 0,
       ultCharge: 0 // 0..100
     };
   }
@@ -1045,10 +1058,10 @@
       state.shake = 7;
       spawnParticles(p.x, p.y, '#ffd166', 16, 160);
       if (state.pickedGate1 === 'qiuku') {
-        // Suzhou Qiuku build passive: shield break unleashes a 175px bullet-clearing shockwave!
-        clearNormalEnemyBullets(p.x, p.y, 175, '#90e0ef', 30);
-        pushShockwave(p.x, p.y, 175, '#90e0ef', 0.4);
-        pushFloatText(p.x, p.y - 40, '大秋裤护盾震波!', '#90e0ef', 14);
+        // Suzhou Qiuku emergency shield cushion (main perk is active Phase Slip)
+        clearNormalEnemyBullets(p.x, p.y, 130, '#90e0ef', 25);
+        pushShockwave(p.x, p.y, 130, '#90e0ef', 0.36);
+        pushFloatText(p.x, p.y - 40, '大秋裤护盾缓冲!', '#90e0ef', 14);
         global.SoundFX.shieldBreak();
       } else {
         pushShockwave(p.x, p.y, 85, '#ffd166', 0.3);
@@ -1138,6 +1151,12 @@
     global.SoundFX.startBgm('susanna');
     btnSkip.classList.add('hidden');
     actionPads.classList.remove('hidden');
+    if (tilt.enabled) {
+      recalibrateTilt();
+      if (tilt.hasData) {
+        showBanner('📱 倾斜操控已开启', '已自动校准握姿，轻抬手机即可拉回！', 1.8);
+      }
+    }
   }
 
   // --- Update Loop ---
@@ -1347,6 +1366,19 @@
     syncActionUI();
   }
 
+  function triggerQiukuSlip(p) {
+    if (!p || state.pickedGate1 !== 'qiuku' || p.qiukuSlipCd > 0 || p.qiukuSlipTimer > 0) return false;
+    p.qiukuSlipTimer = 0.55;
+    p.qiukuSlipCd = 7.0;
+    p.qiukuAfterimageCd = 0;
+    p.qiukuSlipSlippedAny = false;
+    pushShockwave(p.x, p.y, 74, '#90e0ef', 0.32);
+    spawnParticles(p.x, p.y, '#90e0ef', 12, 160);
+    pushFloatText(p.x, p.y - 38, '🩲 丝滑滑步!', '#90e0ef', 14);
+    global.SoundFX.qiukuSlip();
+    return true;
+  }
+
   function updatePlayer(dt) {
     const p = state.player;
     const isCctv = p.cctvTimer > 0;
@@ -1462,6 +1494,33 @@
     // Visual banking angle follows horizontal velocity
     const targetTilt = Math.max(-0.38, Math.min(0.38, (p.vx / 480) * (isCctv ? 0.42 : 0.26)));
     p.tiltAngle += (targetTilt - p.tiltAngle) * Math.min(1, dt * 12);
+
+    // Suzhou Qiuku Phase Slip cooldown & sharp-juke / high-speed dash trigger
+    if (p.qiukuSlipTimer > 0) {
+      p.qiukuSlipTimer = Math.max(0, p.qiukuSlipTimer - dt);
+      p.qiukuAfterimageCd -= dt;
+      if (p.qiukuAfterimageCd <= 0 && p.afterimages.length < 10) {
+        p.qiukuAfterimageCd = 0.045;
+        p.afterimages.push({ x: p.x, y: p.y, tilt: p.tiltAngle, life: 0.24, maxLife: 0.24, color: '#90e0ef' });
+      }
+    } else if (p.qiukuSlipCd > 0) {
+      p.qiukuSlipCd = Math.max(0, p.qiukuSlipCd - dt);
+    }
+
+    if (isQiuku && p.qiukuSlipCd <= 0 && p.qiukuSlipTimer <= 0) {
+      const curSpd = Math.hypot(p.vx, p.vy);
+      const prevSpd = Math.hypot(p.smoothVx, p.smoothVy);
+      const dot = curSpd > 10 && prevSpd > 10 ? (p.vx * p.smoothVx + p.vy * p.smoothVy) / (curSpd * prevSpd) : 1;
+      const dvMag = Math.hypot(p.vx - p.smoothVx, p.vy - p.smoothVy);
+      const isSharpJuke = curSpd >= 210 && prevSpd >= 120 && dot < 0.35;
+      const isRapidBurst = curSpd >= 315 && dvMag >= 135;
+      if (isSharpJuke || isRapidBurst) {
+        triggerQiukuSlip(p);
+      }
+    }
+    const smoothRate = Math.min(1, dt * 8);
+    p.smoothVx += (p.vx - p.smoothVx) * smoothRate;
+    p.smoothVy += (p.vy - p.smoothVy) * smoothRate;
 
     // Update supersonic afterimages
     for (let i = p.afterimages.length - 1; i >= 0; i--) {
@@ -2691,9 +2750,11 @@
           p.speed = 382;
           p.maxShield = 3;
           p.shield = Math.min(p.maxShield, p.shield + 1);
-          pushFloatText(p.x, p.y - 44, '🛡️ 秋裤流：丝滑+护盾震波!', '#90e0ef', 15);
+          p.qiukuSlipCd = 0;
+          p.qiukuSlipTimer = 0;
+          pushFloatText(p.x, p.y - 44, '🩲 秋裤流：丝滑+穿弹虚化!', '#90e0ef', 15);
           global.SoundFX.gate();
-          spawnDanmakuWave('dm_qiuku_', { count: 5, hype: 1, interval: 0.2, accentColor: '#90e0ef' });
+          spawnDanmakuWave('dm_qiuku_', { count: 6, hype: 1, interval: 0.2, accentColor: '#90e0ef' });
         } else if (g.type === 'coin') {
           state.pickedGate1 = 'coin';
           p.fireLevel = Math.min(3, p.fireLevel + 1);
@@ -2827,6 +2888,35 @@
         b.y += b.vy * dt;
 
         const dist = Math.hypot(b.x - p.x, b.y - p.y);
+        // Suzhou Qiuku close-shave auto-slip when moving so mobile Tilt players also phase seamlessly
+        if (
+          state.pickedGate1 === 'qiuku' &&
+          !b.reflectable &&
+          p.qiukuSlipCd <= 0 &&
+          p.qiukuSlipTimer <= 0 &&
+          Math.hypot(p.vx, p.vy) >= 100 &&
+          dist < b.r + 22
+        ) {
+          triggerQiukuSlip(p);
+        }
+        if (p.qiukuSlipTimer > 0 && !b.reflectable && dist < b.r + 26) {
+          b._dead = true;
+          state.grazeCount++;
+          addUltCharge(1.6);
+          state.score += Math.round(60 * state.scoreMult);
+          spawnParticles(b.x, b.y, '#90e0ef', 7, 155);
+          spawnParticles(b.x, b.y, '#ffffff', 4, 110);
+          global.SoundFX.qiukuDeflect();
+          if (!p.qiukuSlipSlippedAny) {
+            p.qiukuSlipSlippedAny = true;
+            pushFloatText(p.x, p.y - 48, '✨ 丝滑穿弹!', '#90e0ef', 14);
+            if (!state.scriptFlags.qiukuSlipDmFired) {
+              state.scriptFlags.qiukuSlipDmFired = true;
+              pushDanmaku(global.CopyStore.get('dm_qiuku_6'), '#90e0ef', 17);
+            }
+          }
+          continue;
+        }
         if (dist < b.r + 11) {
           b._dead = true;
           damagePlayer();
@@ -2838,6 +2928,9 @@
           state.grazeCount++;
           const grazeUlt = state.pickedGate1 === 'qiuku' ? 1.8 : 1.2;
           addUltCharge(grazeUlt);
+          if (state.pickedGate1 === 'qiuku' && p.qiukuSlipCd > 0) {
+            p.qiukuSlipCd = Math.max(0, p.qiukuSlipCd - 0.45);
+          }
           state.score += Math.round(25 * state.scoreMult);
           spawnParticles((p.x + b.x) / 2, (p.y + b.y) / 2, '#fff3b0', 3, 95);
           global.SoundFX.graze();
@@ -3304,15 +3397,17 @@
           ctx.stroke();
         }
         ctx.restore();
+      }
 
-        // Cyan supersonic afterimage trail
+      // Supersonic / Qiuku Slip afterimage trail
+      if (p.afterimages.length) {
         for (const af of p.afterimages) {
-          const alpha = Math.max(0, (af.life / af.maxLife) * 0.38);
+          const alpha = Math.max(0, (af.life / af.maxLife) * 0.42);
           ctx.save();
           ctx.globalAlpha = alpha;
           ctx.translate(af.x, af.y);
           ctx.rotate(af.tilt);
-          ctx.fillStyle = '#38e8ff';
+          ctx.fillStyle = af.color || '#38e8ff';
           ctx.beginPath();
           ctx.ellipse(0, 0, p.w * 0.48, p.h * 0.48, 0, 0, Math.PI * 2);
           ctx.fill();
@@ -3539,13 +3634,40 @@
         }
       }
 
-      // Shield ring (cyan tint for Suzhou Qiuku shockwave shield!)
+      // Shield ring (cyan tint for Suzhou Qiuku!)
       if (p.shield > 0) {
         ctx.strokeStyle = state.pickedGate1 === 'qiuku' ? 'rgba(144, 224, 239, 0.9)' : 'rgba(255, 209, 102, 0.85)';
         ctx.lineWidth = 3;
         ctx.beginPath();
         ctx.arc(p.x, p.y, 40, 0, Math.PI * 2);
         ctx.stroke();
+      }
+
+      // Suzhou Qiuku Phase Slip ring (ready / active / recharging)
+      if (state.pickedGate1 === 'qiuku') {
+        ctx.save();
+        if (p.qiukuSlipTimer > 0) {
+          ctx.strokeStyle = '#90e0ef';
+          ctx.lineWidth = 3.5;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, 45 + Math.sin(state.time * 36) * 3, 0, Math.PI * 2);
+          ctx.stroke();
+        } else if (p.qiukuSlipCd <= 0) {
+          ctx.strokeStyle = `rgba(144, 224, 239, ${0.58 + Math.sin(state.time * 8) * 0.2})`;
+          ctx.lineWidth = 2.2;
+          ctx.setLineDash([7, 5]);
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, 35, state.time * 2.2, state.time * 2.2 + Math.PI * 2);
+          ctx.stroke();
+        } else {
+          const prog = Math.max(0, Math.min(1, 1 - p.qiukuSlipCd / 7.0));
+          ctx.strokeStyle = 'rgba(144, 224, 239, 0.42)';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, 35, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * prog);
+          ctx.stroke();
+        }
+        ctx.restore();
       }
 
       // Shanghai Tower spinning egg-whisk vortex ahead of Snowman!
@@ -3607,8 +3729,8 @@
         });
       }
 
-      if (p.invuln > 0 && Math.floor(state.time * 16) % 2 === 0) {
-        ctx.globalAlpha = 0.4;
+      if ((p.invuln > 0 && Math.floor(state.time * 16) % 2 === 0) || p.qiukuSlipTimer > 0) {
+        ctx.globalAlpha = p.qiukuSlipTimer > 0 ? 0.62 : 0.4;
       }
       S.drawSprite(ctx, 'player_snowman', -p.w / 2, -p.h / 2, p.w, p.h, { time: state.time, cape: true });
       ctx.restore();
@@ -3747,6 +3869,16 @@
     if (p.fireLevel >= 2) {
       const buildTag = state.pickedGate1 === 'coin' ? '铜钱流' : state.pickedGate1 === 'qiuku' ? '秋裤流' : '火力';
       S.drawLabel(ctx, `🔥 ${buildTag} Lv${p.fireLevel}`, 66, buffY, '#ffd166', 11);
+      buffY += 18;
+    }
+    if (state.pickedGate1 === 'qiuku') {
+      const slipText =
+        p.qiukuSlipTimer > 0
+          ? '🩲 秋裤穿弹虚化!'
+          : p.qiukuSlipCd <= 0
+            ? '🩲 秋裤滑步就绪'
+            : `🩲 滑步充能 ${p.qiukuSlipCd.toFixed(1)}s`;
+      S.drawLabel(ctx, slipText, 82, buffY, '#90e0ef', 11);
     }
 
     // Mini-Boss HP bar during mid-stage climax
@@ -4039,8 +4171,14 @@
     keys[e.code] = false;
   });
 
-  btnStart.addEventListener('click', startPlay);
-  btnRetry.addEventListener('click', startPlay);
+  btnStart.addEventListener('click', () => {
+    requestTiltOnUserGesture();
+    startPlay();
+  });
+  btnRetry.addEventListener('click', () => {
+    requestTiltOnUserGesture();
+    startPlay();
+  });
   btnSkip.addEventListener('click', () => {
     global.SoundFX.unlock();
     if (state.mode === 'INTRO') {
@@ -4064,37 +4202,68 @@
     triggerUlt();
   });
 
-  // --- Mobile Tilt (DeviceOrientation) Control with auto grip calibration & ±3° deadzone ---
+  // --- Mobile Tilt (DeviceOrientation) Control: default ON, asymmetric pitch & anti-90°-flip ---
   function handleDeviceOrientation(e) {
     if (!tilt.enabled) return;
     const g = e && typeof e.gamma === 'number' && Number.isFinite(e.gamma) ? e.gamma : null;
     const b = e && typeof e.beta === 'number' && Number.isFinite(e.beta) ? e.beta : null;
     if (g === null || b === null) return;
+    tilt.hasData = true;
     if (tilt.baseGamma === null || tilt.baseBeta === null) {
-      tilt.baseGamma = g;
-      tilt.baseBeta = b;
+      // Clamp baseline beta to comfortable portrait grip range (26°..64°) so upright holds never lock out pull-back
+      tilt.baseGamma = Math.max(-35, Math.min(35, g));
+      tilt.baseBeta = Math.max(26, Math.min(64, b));
+      tilt.lastValidGamma = g;
     }
-    const dg = g - tilt.baseGamma;
+
+    // Anti-90°-Euler-flip guard: reject sudden gamma spikes when phone nears vertical (|beta| > 72°)
+    let safeGamma = g;
+    if (Math.abs(b) > 84 || (Math.abs(b) > 72 && Math.abs(g - tilt.lastValidGamma) > 40)) {
+      safeGamma = tilt.lastValidGamma;
+    } else {
+      tilt.lastValidGamma = g;
+    }
+    const rollStability = Math.abs(b) > 76 ? Math.max(0.2, 1 - (Math.abs(b) - 76) / 14) : 1;
+    const dg = (safeGamma - tilt.baseGamma) * rollStability;
     const db = b - tilt.baseBeta;
-    const dead = 3.0;
-    const mapAxis = (delta, maxDeg) => {
-      if (Math.abs(delta) <= dead) return 0;
-      const sign = delta > 0 ? 1 : -1;
-      return sign * Math.min(1, (Math.abs(delta) - dead) / (maxDeg - dead));
-    };
-    const targetDx = mapAxis(dg, 22);
-    const targetDy = mapAxis(db, 20);
-    // Smooth low-pass filter to keep Snowman flight silky without jitter
-    tilt.dx += (targetDx - tilt.dx) * 0.28;
-    tilt.dy += (targetDy - tilt.dy) * 0.28;
+
+    // Horizontal axis: ±3° deadzone, 21° full speed
+    const deadX = 3.0;
+    const maxX = 21.0;
+    let targetDx = 0;
+    if (Math.abs(dg) > deadX) {
+      const signX = dg > 0 ? 1 : -1;
+      targetDx = signX * Math.min(1, (Math.abs(dg) - deadX) / (maxX - deadX));
+    }
+
+    // Asymmetric vertical axis:
+    // - Forward (db < 0, tilting flatter): wider 4.8° deadzone + gentler 26° curve capped at -0.82
+    // - Backward (db > 0, lifting up): tight 1.8° deadzone + snappy 11.5° concave curve boosted to +1.15
+    let targetDy = 0;
+    if (db < -4.8) {
+      const tFwd = Math.min(1, (-db - 4.8) / (26.0 - 4.8));
+      targetDy = -Math.pow(tFwd, 1.15) * 0.82;
+    } else if (db > 1.8) {
+      const tBack = Math.min(1, (db - 1.8) / (11.5 - 1.8));
+      targetDy = Math.pow(tBack, 0.85) * 1.15;
+    }
+
+    const smoothY = targetDy > tilt.dy ? 0.44 : 0.24;
+    tilt.dx += (targetDx - tilt.dx) * 0.3;
+    tilt.dy += (targetDy - tilt.dy) * smoothY;
   }
 
-  function setTiltEnabled(enable) {
-    tilt.enabled = !!enable;
+  function recalibrateTilt() {
     tilt.baseGamma = null;
     tilt.baseBeta = null;
     tilt.dx = 0;
     tilt.dy = 0;
+  }
+
+  function setTiltEnabled(enable, opts = {}) {
+    const silent = !!opts.silent;
+    tilt.enabled = !!enable;
+    recalibrateTilt();
     if (btnTilt) {
       btnTilt.classList.toggle('active', tilt.enabled);
       btnTilt.title = tilt.enabled ? '倾斜操控已开启（点击关闭/重校准）' : '手机倾斜操控开关';
@@ -4103,10 +4272,29 @@
       tilt.listening = true;
       window.addEventListener('deviceorientation', handleDeviceOrientation);
     }
-    if (tilt.enabled) {
-      showBanner('📱 倾斜操控已开启', '已自动校准当前握姿，轻倾手机走位！', 2.0);
+    if (!silent) {
+      if (tilt.enabled) {
+        showBanner('📱 倾斜操控已开启', '已自动校准握姿，轻抬手机即可拉回！', 2.0);
+      } else {
+        showBanner('📱 倾斜操控已关闭', '恢复单指滑动走位', 1.6);
+      }
+    }
+  }
+
+  function requestTiltOnUserGesture() {
+    if (!tilt.supported || tilt.enabled || tilt.userDisabled) return;
+    if (tilt.needsPermission) {
+      try {
+        window.DeviceOrientationEvent.requestPermission()
+          .then((res) => {
+            if (res === 'granted' && !tilt.userDisabled) {
+              setTiltEnabled(true, { silent: true });
+            }
+          })
+          .catch(() => {});
+      } catch (_err) {}
     } else {
-      showBanner('📱 倾斜操控已关闭', '恢复单指滑动走位', 1.6);
+      setTiltEnabled(true, { silent: true });
     }
   }
 
@@ -4114,6 +4302,7 @@
     btnTilt.addEventListener('click', () => {
       global.SoundFX.unlock();
       if (tilt.enabled) {
+        tilt.userDisabled = true;
         setTiltEnabled(false);
         return;
       }
@@ -4121,9 +4310,9 @@
         showBanner('当前设备不支持倾斜传感器', '请在手机浏览器（HTTPS）中体验倾斜模式', 2.2);
         return;
       }
-      const DOE = window.DeviceOrientationEvent;
-      if (DOE && typeof DOE.requestPermission === 'function') {
-        DOE.requestPermission()
+      tilt.userDisabled = false;
+      if (tilt.needsPermission) {
+        window.DeviceOrientationEvent.requestPermission()
           .then((res) => {
             if (res === 'granted') {
               setTiltEnabled(true);
@@ -4233,6 +4422,9 @@
   global.SpriteBank.preloadSprites();
   resetGame();
   applyCopyToDOM();
+  if (tilt.supported && !tilt.needsPermission) {
+    setTiltEnabled(true, { silent: true });
+  }
   requestAnimationFrame(loop);
   global.CopyStore.load().then(() => {
     applyCopyToDOM();

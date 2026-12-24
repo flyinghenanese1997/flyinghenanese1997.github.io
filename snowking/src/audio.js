@@ -106,7 +106,7 @@
       cfg.failed = true;
     }
   }
-  const AUDIO_VER = global.APP_VERSION || '20261224a';
+  const AUDIO_VER = global.APP_VERSION || '20261224b';
   probeCustomTrack('yeshanghai', `./assets/audio/ye_shanghai.mp3?v=${AUDIO_VER}`);
   probeCustomTrack('susanna', `./assets/audio/oh_susanna.mp3?v=${AUDIO_VER}`);
 
@@ -597,6 +597,17 @@
     shieldBreak() {
       tone(920, 260, 0.18, 'sawtooth', 0.09, 0);
       tone(1320, 440, 0.22, 'triangle', 0.08, 0.04);
+    },
+
+    qiukuSlip() {
+      if (!throttleSfx('qiukuSlip', 180)) return;
+      tone(420, 1180, 0.14, 'sine', 0.08, 0);
+      tone(660, 1480, 0.12, 'triangle', 0.045, 0.03);
+    },
+
+    qiukuDeflect() {
+      if (!throttleSfx('qiukuDeflect', 65)) return;
+      tone(1240, 1920, 0.06, 'sine', 0.045);
     },
 
     flyingKiss() {
