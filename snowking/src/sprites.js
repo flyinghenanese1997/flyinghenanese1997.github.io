@@ -75,7 +75,7 @@
   let flashCtx = null;
 
   function preloadSprites() {
-    const ver = global.APP_VERSION || '20261224d';
+    const ver = global.APP_VERSION || '20261228a';
     for (const id of AVAILABLE_SPRITES) {
       const img = new Image();
       img._loaded = false;
@@ -125,52 +125,106 @@
     ctx.save();
     switch (id) {
       case 'player_snowman': {
-        // Red Superman cape fluttering behind snowman
+        // Red Superman cape fluttering behind snowman with gold clasp
         if (opts.cape !== false) {
-          const flutter = Math.sin(t * 16) * 5;
-          ctx.fillStyle = '#e62e4d';
+          const flutter = Math.sin(t * 16) * 6;
+          const capeGrad = ctx.createLinearGradient(cx, y + h * 0.3, cx, y + h + 16);
+          capeGrad.addColorStop(0, '#ff2e4c');
+          capeGrad.addColorStop(1, '#a80c28');
+          ctx.fillStyle = capeGrad;
+          ctx.strokeStyle = '#ff8fab';
+          ctx.lineWidth = 1.2;
           ctx.beginPath();
           ctx.moveTo(cx - w * 0.28, y + h * 0.34);
           ctx.lineTo(cx + w * 0.28, y + h * 0.34);
-          ctx.lineTo(cx + w * 0.56 + flutter, y + h + 14);
-          ctx.lineTo(cx - w * 0.56 + flutter * 0.6, y + h + 12);
+          ctx.quadraticCurveTo(cx + w * 0.44 + flutter * 0.4, y + h * 0.72, cx + w * 0.62 + flutter, y + h + 15);
+          ctx.quadraticCurveTo(cx + flutter * 0.5, y + h + 10, cx - w * 0.62 + flutter * 0.6, y + h + 13);
+          ctx.quadraticCurveTo(cx - w * 0.42 + flutter * 0.3, y + h * 0.72, cx - w * 0.28, y + h * 0.34);
           ctx.closePath();
           ctx.fill();
+          ctx.stroke();
         }
-        // Main snowman placeholder block
-        ctx.fillStyle = '#f8fbff';
-        ctx.strokeStyle = '#9ec5ff';
+
+        // Cute sculpted snowman body + head with soft ice shading
+        const bodyGrad = ctx.createRadialGradient(cx - 5, y + h * 0.56, 3, cx, y + h * 0.64, w * 0.48);
+        bodyGrad.addColorStop(0, '#ffffff');
+        bodyGrad.addColorStop(0.75, '#eaf4ff');
+        bodyGrad.addColorStop(1, '#b6d8ff');
+        ctx.fillStyle = bodyGrad;
+        ctx.strokeStyle = '#7bb6ff';
         ctx.lineWidth = 2;
-        roundRect(ctx, x + 4, y + 10, w - 8, h - 10, 14);
+        ctx.beginPath();
+        ctx.ellipse(cx, y + h * 0.68, w * 0.4, h * 0.28, 0, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
 
-        // Little gold crown
+        // Red hero scarf
+        ctx.fillStyle = '#e62e4d';
+        roundRect(ctx, cx - w * 0.28, y + h * 0.43, w * 0.56, 7, 3.5);
+        ctx.fill();
+
+        // Snowman head
+        const headGrad = ctx.createRadialGradient(cx - 4, y + h * 0.26, 2, cx, y + h * 0.3, w * 0.36);
+        headGrad.addColorStop(0, '#ffffff');
+        headGrad.addColorStop(0.8, '#eef6ff');
+        headGrad.addColorStop(1, '#c3dfff');
+        ctx.fillStyle = headGrad;
+        ctx.strokeStyle = '#7bb6ff';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.ellipse(cx, y + h * 0.31, w * 0.33, h * 0.21, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Gold crown with ruby gem
         ctx.fillStyle = '#ffd166';
+        ctx.strokeStyle = '#f4a261';
+        ctx.lineWidth = 1.4;
         ctx.beginPath();
         ctx.moveTo(cx - 12, y + 12);
-        ctx.lineTo(cx - 9, y);
-        ctx.lineTo(cx, y + 7);
-        ctx.lineTo(cx + 9, y);
+        ctx.lineTo(cx - 10, y);
+        ctx.lineTo(cx - 3, y + 7);
+        ctx.lineTo(cx, y - 2);
+        ctx.lineTo(cx + 3, y + 7);
+        ctx.lineTo(cx + 10, y);
         ctx.lineTo(cx + 12, y + 12);
         ctx.closePath();
         ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#ff3b5c';
+        ctx.beginPath();
+        ctx.arc(cx, y + 8, 2.2, 0, Math.PI * 2);
+        ctx.fill();
 
-        // Eyes & smile
+        // Expressive eyes, rosy cheeks & carrot nose
         ctx.fillStyle = '#1b2438';
         ctx.beginPath();
-        ctx.arc(cx - 7, y + 25, 2.5, 0, Math.PI * 2);
-        ctx.arc(cx + 7, y + 25, 2.5, 0, Math.PI * 2);
+        ctx.arc(cx - 6.5, y + h * 0.29, 2.5, 0, Math.PI * 2);
+        ctx.arc(cx + 6.5, y + h * 0.29, 2.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(cx - 7.3, y + h * 0.28, 0.9, 0, Math.PI * 2);
+        ctx.arc(cx + 5.7, y + h * 0.28, 0.9, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(255, 110, 140, 0.45)';
+        ctx.beginPath();
+        ctx.arc(cx - 10, y + h * 0.34, 2.6, 0, Math.PI * 2);
+        ctx.arc(cx + 10, y + h * 0.34, 2.6, 0, Math.PI * 2);
         ctx.fill();
         ctx.fillStyle = '#ff6b4a';
         ctx.beginPath();
-        ctx.moveTo(cx, y + 27);
-        ctx.lineTo(cx + 9, y + 30);
-        ctx.lineTo(cx, y + 33);
+        ctx.moveTo(cx, y + h * 0.31);
+        ctx.lineTo(cx + 9.5, y + h * 0.34);
+        ctx.lineTo(cx, y + h * 0.37);
         ctx.closePath();
         ctx.fill();
 
-        drawLabel(ctx, '冰雪王超人', cx, y + h - 12, '#1b2438', 9);
+        // Hero belt buckle on belly
+        ctx.fillStyle = '#ffd166';
+        ctx.beginPath();
+        ctx.arc(cx, y + h * 0.68, 4.5, 0, Math.PI * 2);
+        ctx.fill();
         break;
       }
 
@@ -595,98 +649,208 @@
       }
 
       case 'enemy_kamikaze': {
-        // High-speed orange-red dive-bomber saucer
-        ctx.fillStyle = '#ff595e';
-        ctx.strokeStyle = '#ffca3a';
+        // High-speed orange-red delta dive-bomber with pulsing core & exhaust flame
+        const flame = 6 + Math.sin(t * 36) * 3;
+        ctx.fillStyle = '#ffca3a';
+        ctx.beginPath();
+        ctx.moveTo(cx - 6, y + 4);
+        ctx.lineTo(cx, y - flame);
+        ctx.lineTo(cx + 6, y + 4);
+        ctx.closePath();
+        ctx.fill();
+
+        const kGrad = ctx.createLinearGradient(x, y, x + w, y + h);
+        kGrad.addColorStop(0, '#ff3b5c');
+        kGrad.addColorStop(0.5, '#ff6b35');
+        kGrad.addColorStop(1, '#c9184a');
+        ctx.fillStyle = kGrad;
+        ctx.strokeStyle = '#ffd166';
         ctx.lineWidth = 2;
         ctx.beginPath();
         ctx.moveTo(cx, y + h);
-        ctx.lineTo(x + w, y + h * 0.22);
-        ctx.lineTo(cx, y);
-        ctx.lineTo(x, y + h * 0.22);
+        ctx.lineTo(x + w - 2, y + h * 0.25);
+        ctx.lineTo(cx + 8, y + h * 0.34);
+        ctx.lineTo(cx, y + 2);
+        ctx.lineTo(cx - 8, y + h * 0.34);
+        ctx.lineTo(x + 2, y + h * 0.25);
         ctx.closePath();
         ctx.fill();
         ctx.stroke();
-        ctx.fillStyle = '#ffffff';
+
+        // Glowing anger core & slit eyes
+        ctx.fillStyle = '#fff3b0';
         ctx.beginPath();
-        ctx.arc(cx, cy - 2, 5, 0, Math.PI * 2);
+        ctx.arc(cx, cy + 1, 5.5 + Math.sin(t * 18) * 1, 0, Math.PI * 2);
         ctx.fill();
-        drawLabel(ctx, '俯冲', cx, cy + 7, '#fff7d6', 9);
+        ctx.fillStyle = '#3a0ca3';
+        ctx.beginPath();
+        ctx.arc(cx, cy + 1, 2.4, 0, Math.PI * 2);
+        ctx.fill();
         break;
       }
 
       case 'enemy_sniper': {
-        // Long-range laser sniper drone
-        ctx.fillStyle = '#3a0ca3';
+        // High-tech indigo diamond laser sniper satellite with glowing wing stabilizers & pulsing scope
+        ctx.fillStyle = '#1e1b4b';
         ctx.strokeStyle = '#4cc9f0';
-        ctx.lineWidth = 2.2;
-        roundRect(ctx, x + 4, y + 4, w - 8, h - 8, 8);
-        ctx.fill();
-        ctx.stroke();
-        // Sniper lens emitter
-        ctx.fillStyle = '#ff3b5c';
+        ctx.lineWidth = 2;
+        // Side stabilizer wings
         ctx.beginPath();
-        ctx.arc(cx, y + h - 8, 6 + Math.sin(t * 14) * 1.5, 0, Math.PI * 2);
-        ctx.fill();
-        drawLabel(ctx, '狙击', cx, cy - 2, '#ffffff', 10);
-        break;
-      }
-
-      case 'enemy_shield': {
-        // Heavy armored elite UFO with hexagonal energy shield
-        ctx.fillStyle = '#480ca8';
-        ctx.strokeStyle = '#f72585';
-        ctx.lineWidth = 2.5;
-        roundRect(ctx, x + 4, y + 6, w - 8, h - 12, 12);
-        ctx.fill();
-        ctx.stroke();
-        ctx.fillStyle = '#ffd166';
-        ctx.beginPath();
-        ctx.arc(cx, cy, 8, 0, Math.PI * 2);
-        ctx.fill();
-        drawLabel(ctx, '重甲', cx, cy, '#141414', 10);
-        break;
-      }
-
-      case 'enemy_miniboss': {
-        // Mid-stage Alien Patrol Mothership!
-        ctx.fillStyle = 'rgba(114, 9, 183, 0.35)';
-        ctx.beginPath();
-        ctx.ellipse(cx, cy, w * 0.54, h * 0.44, 0, 0, Math.PI * 2);
-        ctx.fill();
-
-        // Twin swept wings
-        ctx.fillStyle = '#3c096c';
-        ctx.strokeStyle = '#ff4d6d';
-        ctx.lineWidth = 2.5;
-        ctx.beginPath();
-        ctx.moveTo(x, cy + 4);
-        ctx.lineTo(x + w * 0.24, y + 10);
-        ctx.lineTo(x + w * 0.76, y + 10);
-        ctx.lineTo(x + w, cy + 4);
-        ctx.lineTo(x + w * 0.82, y + h - 8);
-        ctx.lineTo(x + w * 0.18, y + h - 8);
+        ctx.moveTo(x + 2, cy);
+        ctx.lineTo(x + 12, y + 10);
+        ctx.lineTo(x + 16, y + h - 12);
+        ctx.closePath();
+        ctx.moveTo(x + w - 2, cy);
+        ctx.lineTo(x + w - 12, y + 10);
+        ctx.lineTo(x + w - 16, y + h - 12);
         ctx.closePath();
         ctx.fill();
         ctx.stroke();
 
-        // Central UFO bridge dome
+        // Central armored body
+        const sGrad = ctx.createLinearGradient(cx, y, cx, y + h);
+        sGrad.addColorStop(0, '#5a189a');
+        sGrad.addColorStop(1, '#240046');
+        ctx.fillStyle = sGrad;
+        ctx.strokeStyle = '#72efdd';
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.moveTo(cx, y + 2);
+        ctx.lineTo(x + w - 9, cy);
+        ctx.lineTo(cx, y + h - 4);
+        ctx.lineTo(x + 9, cy);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // Rotating reticle + pulsing crimson laser lens
+        ctx.strokeStyle = 'rgba(255, 59, 92, 0.85)';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(cx, cy + 4, 10, t * 3, t * 3 + Math.PI * 1.3);
+        ctx.stroke();
+
+        ctx.fillStyle = '#ff3b5c';
+        ctx.beginPath();
+        ctx.arc(cx, y + h - 9, 5.5 + Math.sin(t * 16) * 1.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(cx, y + h - 9, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+        break;
+      }
+
+      case 'enemy_shield': {
+        // Heavy armored dreadnought saucer with gold shoulder plates & magenta plasma reactor
+        const shGrad = ctx.createLinearGradient(x, y, x + w, y + h);
+        shGrad.addColorStop(0, '#3c096c');
+        shGrad.addColorStop(0.5, '#5a189a');
+        shGrad.addColorStop(1, '#240046');
+        ctx.fillStyle = shGrad;
+        ctx.strokeStyle = '#f72585';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.moveTo(cx - w * 0.28, y + 4);
+        ctx.lineTo(cx + w * 0.28, y + 4);
+        ctx.lineTo(x + w - 2, cy);
+        ctx.lineTo(cx + w * 0.3, y + h - 4);
+        ctx.lineTo(cx - w * 0.3, y + h - 4);
+        ctx.lineTo(x + 2, cy);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // Gold armored shoulder guards
+        ctx.fillStyle = '#ffd166';
+        ctx.fillRect(x + 7, cy - 6, 9, 12);
+        ctx.fillRect(x + w - 16, cy - 6, 9, 12);
+
+        // Pulsing core reactor
+        ctx.fillStyle = '#f72585';
+        ctx.beginPath();
+        ctx.arc(cx, cy, 10 + Math.sin(t * 10) * 1.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#fff3b0';
+        ctx.beginPath();
+        ctx.arc(cx, cy, 5, 0, Math.PI * 2);
+        ctx.fill();
+        break;
+      }
+
+      case 'enemy_miniboss': {
+        // Mid-stage Alien Patrol Mothership with metallic shading, glowing core, and triple thrusters!
+        ctx.fillStyle = 'rgba(114, 9, 183, 0.34)';
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, w * 0.54, h * 0.46, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Rear plasma thrusters
+        const mbFl = 8 + Math.sin(t * 28) * 4;
+        ctx.fillStyle = '#38e8ff';
+        for (const tx of [cx - 28, cx, cx + 28]) {
+          ctx.beginPath();
+          ctx.moveTo(tx - 6, y + 12);
+          ctx.lineTo(tx, y + 4 - mbFl);
+          ctx.lineTo(tx + 6, y + 12);
+          ctx.fill();
+        }
+
+        // Twin swept hull
+        const mbGrad = ctx.createLinearGradient(x, y, x, y + h);
+        mbGrad.addColorStop(0, '#5a189a');
+        mbGrad.addColorStop(0.55, '#3c096c');
+        mbGrad.addColorStop(1, '#10002b');
+        ctx.fillStyle = mbGrad;
+        ctx.strokeStyle = '#ff4d6d';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.moveTo(x, cy + 4);
+        ctx.lineTo(x + w * 0.22, y + 10);
+        ctx.lineTo(x + w * 0.78, y + 10);
+        ctx.lineTo(x + w, cy + 4);
+        ctx.lineTo(x + w * 0.8, y + h - 8);
+        ctx.lineTo(cx, y + h - 2);
+        ctx.lineTo(x + w * 0.2, y + h - 8);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // Wing accent stripes
+        ctx.strokeStyle = '#ffd166';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(x + 14, cy + 2);
+        ctx.lineTo(x + w * 0.3, y + 20);
+        ctx.moveTo(x + w - 14, cy + 2);
+        ctx.lineTo(x + w * 0.7, y + 20);
+        ctx.stroke();
+
+        // Central UFO bridge dome + alien eyes
         ctx.fillStyle = '#38ff8c';
         ctx.strokeStyle = '#ffffff';
         ctx.lineWidth = 2;
         ctx.beginPath();
-        ctx.ellipse(cx, y + h * 0.36, w * 0.22, h * 0.24, 0, 0, Math.PI * 2);
+        ctx.ellipse(cx, y + h * 0.38, w * 0.2, h * 0.24, 0, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
+        ctx.fillStyle = '#081c15';
+        ctx.beginPath();
+        ctx.ellipse(cx - 8, y + h * 0.37, 3.2, 4.5, -0.2, 0, Math.PI * 2);
+        ctx.ellipse(cx + 8, y + h * 0.37, 3.2, 4.5, 0.2, 0, Math.PI * 2);
+        ctx.fill();
 
         // Wing laser pods
         ctx.fillStyle = '#ff3b5c';
         ctx.beginPath();
-        ctx.arc(x + w * 0.2, y + h - 12, 7, 0, Math.PI * 2);
-        ctx.arc(x + w * 0.8, y + h - 12, 7, 0, Math.PI * 2);
+        ctx.arc(x + w * 0.2, y + h - 12, 7.5 + Math.sin(t * 12) * 1.2, 0, Math.PI * 2);
+        ctx.arc(x + w * 0.8, y + h - 12, 7.5 + Math.sin(t * 12) * 1.2, 0, Math.PI * 2);
         ctx.fill();
-
-        drawLabel(ctx, '外星巡逻母舰', cx, y + h * 0.7, '#ffd166', 12);
+        ctx.fillStyle = '#fff3b0';
+        ctx.beginPath();
+        ctx.arc(x + w * 0.2, y + h - 12, 3, 0, Math.PI * 2);
+        ctx.arc(x + w * 0.8, y + h - 12, 3, 0, Math.PI * 2);
+        ctx.fill();
         break;
       }
 
@@ -730,35 +894,109 @@
       }
 
       case 'enemy_ufo': {
-        ctx.fillStyle = '#2ec4b6';
-        ctx.strokeStyle = '#9bf6ff';
-        ctx.lineWidth = 2;
-        roundRect(ctx, x, y + h * 0.3, w, h * 0.55, 10);
+        // Sleek classic UFO saucer with glass cockpit, cute alien eyes & spinning rim lights
+        ctx.fillStyle = 'rgba(56, 232, 255, 0.28)';
+        ctx.beginPath();
+        ctx.ellipse(cx, y + h * 0.8, w * 0.28, 4.5, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Glass dome
+        const domeGrad = ctx.createRadialGradient(cx - 3, y + h * 0.25, 2, cx, y + h * 0.36, w * 0.26);
+        domeGrad.addColorStop(0, '#eafffd');
+        domeGrad.addColorStop(0.5, '#80ffdb');
+        domeGrad.addColorStop(1, '#2ec4b6');
+        ctx.fillStyle = domeGrad;
+        ctx.strokeStyle = '#caf0f8';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(cx, y + h * 0.44, w * 0.24, Math.PI, 0);
         ctx.fill();
         ctx.stroke();
-        ctx.fillStyle = '#caffbf';
+
+        // Little green alien inside cockpit
+        ctx.fillStyle = '#52b788';
         ctx.beginPath();
-        ctx.arc(cx, y + h * 0.35, w * 0.22, Math.PI, 0);
+        ctx.arc(cx, y + h * 0.36, 5.5, 0, Math.PI * 2);
         ctx.fill();
-        drawLabel(ctx, 'UFO', cx, cy + 4, '#081c15', 10);
+        ctx.fillStyle = '#081c15';
+        ctx.beginPath();
+        ctx.arc(cx - 2, y + h * 0.35, 1.3, 0, Math.PI * 2);
+        ctx.arc(cx + 2, y + h * 0.35, 1.3, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Metallic saucer disc
+        const rimGrad = ctx.createLinearGradient(x, cy, x + w, cy + h * 0.3);
+        rimGrad.addColorStop(0, '#118ab2');
+        rimGrad.addColorStop(0.5, '#48cae4');
+        rimGrad.addColorStop(1, '#073b4c');
+        ctx.fillStyle = rimGrad;
+        ctx.strokeStyle = '#9bf6ff';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.ellipse(cx, y + h * 0.56, w * 0.48, h * 0.25, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Rotating equator rim lights
+        for (let i = 0; i < 4; i++) {
+          const phase = (t * 4 + i * 0.25) % 1;
+          const lx = cx + Math.cos(phase * Math.PI) * (w * 0.36);
+          const ly = y + h * 0.58 + Math.sin(phase * Math.PI) * 3;
+          ctx.fillStyle = i % 2 === 0 ? '#ffd166' : '#ff4d6d';
+          ctx.beginPath();
+          ctx.arc(lx, ly, 2.2, 0, Math.PI * 2);
+          ctx.fill();
+        }
         break;
       }
 
       case 'enemy_drone': {
-        ctx.fillStyle = '#9b5de5';
+        // Animated neon-purple space octopus with waving tentacles & glowing yellow eyes!
+        ctx.strokeStyle = '#f15bb5';
+        ctx.lineWidth = 3.2;
+        ctx.lineCap = 'round';
+        for (let k = 0; k < 4; k++) {
+          const baseOff = (k - 1.5) * 9;
+          const wave = Math.sin(t * 10 + k * 1.4) * 5;
+          ctx.beginPath();
+          ctx.moveTo(cx + baseOff, cy + 4);
+          ctx.quadraticCurveTo(cx + baseOff + wave, cy + 14, cx + baseOff * 1.2 - wave * 0.6, y + h - 2);
+          ctx.stroke();
+        }
+        // Bulbous octopus head
+        const octGrad = ctx.createRadialGradient(cx - 4, cy - 8, 3, cx, cy - 4, w * 0.42);
+        octGrad.addColorStop(0, '#c77dff');
+        octGrad.addColorStop(0.7, '#7b2cbf');
+        octGrad.addColorStop(1, '#3c096c');
+        ctx.fillStyle = octGrad;
         ctx.strokeStyle = '#f15bb5';
         ctx.lineWidth = 2;
-        roundRect(ctx, x, y, w, h, 10);
+        ctx.beginPath();
+        ctx.ellipse(cx, cy - 5, w * 0.38, h * 0.34, 0, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
-        drawLabel(ctx, '外星章鱼', cx, cy, '#ffffff', 10);
+        // Glowing yellow alien eyes
+        ctx.fillStyle = '#ffd166';
+        ctx.beginPath();
+        ctx.ellipse(cx - 7, cy - 4, 3.4, 4.4, -0.25, 0, Math.PI * 2);
+        ctx.ellipse(cx + 7, cy - 4, 3.4, 4.4, 0.25, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#141414';
+        ctx.beginPath();
+        ctx.arc(cx - 6.5, cy - 3.5, 1.5, 0, Math.PI * 2);
+        ctx.arc(cx + 6.5, cy - 3.5, 1.5, 0, Math.PI * 2);
+        ctx.fill();
         break;
       }
 
       case 'bullet_snowball': {
-        ctx.fillStyle = '#ffffff';
-        ctx.strokeStyle = '#a8dadc';
-        ctx.lineWidth = 1.5;
+        const sbGrad = ctx.createRadialGradient(cx - 2, cy - 2, 1, cx, cy, Math.min(w, h) * 0.48);
+        sbGrad.addColorStop(0, '#ffffff');
+        sbGrad.addColorStop(0.65, '#e0f7ff');
+        sbGrad.addColorStop(1, '#72efdd');
+        ctx.fillStyle = sbGrad;
+        ctx.strokeStyle = '#90e0ef';
+        ctx.lineWidth = 1.4;
         ctx.beginPath();
         ctx.arc(cx, cy, Math.min(w, h) * 0.48, 0, Math.PI * 2);
         ctx.fill();
@@ -767,22 +1005,27 @@
       }
 
       case 'bullet_peach': {
-        // Plump pink peach with green leaf
-        ctx.fillStyle = '#ff8fab';
+        // Plump pointed pink longevity peach with cream blush & twin green leaves
+        const pr = Math.min(w, h) * 0.44;
+        const pGrad = ctx.createRadialGradient(cx - 3, cy - 2, 2, cx, cy + 2, pr);
+        pGrad.addColorStop(0, '#fff0f3');
+        pGrad.addColorStop(0.45, '#ff8fab');
+        pGrad.addColorStop(1, '#e63946');
+        ctx.fillStyle = pGrad;
         ctx.strokeStyle = '#ff4d6d';
-        ctx.lineWidth = 1.5;
+        ctx.lineWidth = 1.4;
         ctx.beginPath();
-        ctx.arc(cx, cy + 2, Math.min(w, h) * 0.44, 0, Math.PI * 2);
+        ctx.moveTo(cx, cy - pr * 0.95);
+        ctx.bezierCurveTo(cx + pr * 1.2, cy - pr * 0.4, cx + pr * 1.05, cy + pr * 0.95, cx, cy + pr * 0.95);
+        ctx.bezierCurveTo(cx - pr * 1.05, cy + pr * 0.95, cx - pr * 1.2, cy - pr * 0.4, cx, cy - pr * 0.95);
+        ctx.closePath();
         ctx.fill();
         ctx.stroke();
-        ctx.fillStyle = '#ffb3c6';
-        ctx.beginPath();
-        ctx.arc(cx - 3, cy - 1, Math.min(w, h) * 0.16, 0, Math.PI * 2);
-        ctx.fill();
-        // Green leaf
+        // Twin green leaves
         ctx.fillStyle = '#52b788';
         ctx.beginPath();
-        ctx.ellipse(cx + 5, cy - h * 0.32, 6, 3, -0.5, 0, Math.PI * 2);
+        ctx.ellipse(cx + 5, cy - pr * 0.72, 5.5, 2.6, -0.5, 0, Math.PI * 2);
+        ctx.ellipse(cx - 5, cy - pr * 0.65, 4.5, 2.2, 0.5, 0, Math.PI * 2);
         ctx.fill();
         break;
       }

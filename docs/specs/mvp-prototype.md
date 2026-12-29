@@ -22,23 +22,22 @@
 
 ## 3. 验收与结果
 
-### 改动文件（截至 `agy/mvp-prototype` 最新提交）
-- `index.html`、`style.css`：9:16 竖屏响应式舞台、触屏大招/挥棒按键、📱手机倾斜开关、🔊静音、🛠️原型快捷测试栏
-- `data/copy.txt`：166 条独立可编辑纯文本文案与滚屏弹幕池（`ID = 文案` 格式）
-- `assets/sprites/README.txt`：23 个地标/角色/子弹/结局/可选漫画分镜 PNG 补图清单 + 2 首可选 MP3 音频说明
+### 改动文件（截至 `agy/mvp-prototype` 最新版本 `v20261228a`）
+- `index.html`、`style.css`：9:16 竖屏响应式舞台、左下/右下可切换大招按键（保持 `89×89px`）、⏸️ 暂停与操控设置弹窗（内含大招换边、手机倾斜操控开关/重校准、静音、重开）、🔊静音、🛠️原型快捷测试栏（`?debug=1`）、放大加粗的结局战报卡片
+- `data/copy.txt`：独立可编辑纯文本文案与滚屏弹幕池（`ID = 文案` 格式）
+- `assets/sprites/`：20 张地标与角色透明底 PNG 抠图与双结局背景图
 - `src/copy.js`：实时加载并解析 `data/copy.txt`（支持多条 `dm_*` 弹幕池前缀读取与 `file://` 回退）
-- `src/sprites.js`：自动探测 `assets/sprites/<id>.png`，无图时绘制带中文标签的彩色占位方块（冰雪王超人、外星东方明珠、广州塔、福禄寿、央视大裤衩、陆家嘴三件套及打蛋器/开瓶器、广西神炮、大秋裤/大铜钱、公主抱、郑州与上海双结局背景、雪球与寿桃）
-- `assets/audio/ye_shanghai.mp3`：开场第 1 格漫画真实《夜上海》8.36s 音乐（128 kbps MP3，约 132 KiB，音量已做 +12 dB 归一化无削波）；播完自动跳第 2 格并切《Oh! Susanna》，期间随时点击/按键可提前跳过
-- `src/audio.js`：第 1 格优先直播 `assets/audio/ye_shanghai.mp3`（单次播放 + `ended` 回调触发切格，兼容移动端手势直播与静音/失败回退）+ Web Audio 合成《Oh! Susanna》与全套街机音效
-- `src/game.js`：完整四幕 9:16 竖屏空战主引擎（第 1 格按《夜上海》播完或点击切第 2 格，第 2 格再触发河南话开场弹幕 → 外滩起飞动画 → 升空追击与两道双选门 → 太空东方明珠三阶段 Boss 战 → 上海普通结局 / 无伤+福禄寿触发郑州隐藏结局），含 11 泳道 B 站风格右向左滚屏弹幕与手机 Tilt 倾斜操控（零点校准 + iOS 授权）
-- `dev-server.js`、`README.md`、`.gitignore`：零依赖本地 Node 预览服务（含 `.mp3`/`.m4a` MIME 与 `Content-Length`）与使用说明
+- `src/sprites.js`：图片自动加载 + 精细矢量绘制（冰雪王超人、经典发光 UFO、动效触手外星章鱼、俯冲战机、狙击卫星、重甲母碟、巡逻母舰、雪球/寿桃）与圆角防毛刺文字描边
+- `assets/audio/ye_shanghai.mp3`：开场第 1 格漫画真实《夜上海》8.36s 音乐
+- `src/audio.js`：开场《夜上海》与动态分层《Oh! Susanna》合成演奏、暂停/后台状态同步及全套街机爆炸/弹反音效
+- `src/cutscenes.js`：美漫四格开场、外滩起飞与双结局过场演出（放大结局字幕便于截图分享）
+- `src/game.js`：完整四幕 9:16 竖屏空战主引擎（苏州大秋裤「弹性滑步穿弹虚化」、沈阳大铜钱、广州塔弹反 + Boss 各阶段保证紫球补给、大裤衩助推、飞天之吻夹击、陆家嘴/福禄寿三件套、广西神炮、首波单狙击平滑难度、分层爆炸震动与顿帧、11 泳道滚屏弹幕、默认关闭且高响应的手机倾斜操控）
+- `dev-server.js`、`README.md`、`.gitignore`：零依赖本地 Node 预览服务与使用说明
 
 ### 测试结果
-- `node --check` 语法检查：全部 4 个 JS 文件均通过（exit 0）。
-- 文案与弹幕完整性校验：`data/copy.txt` 全部 ID 与 `dm_*` 弹幕池前缀引用缺失数为 `0`。
+- `node --check` 语法检查：`copy.js`、`sprites.js`、`audio.js`、`cutscenes.js`、`game.js` 均通过（exit 0）。
+- 文案与布局校验：`data/copy.txt` 与 `copy.js`、`game.js` 引用 key 缺失数为 `0`；`btn-ult` 保持 `89×89px`。
 - 本地仓库已配置独立作者 `flyinghenanese1997 <flyinghenanese1997@users.noreply.github.com>`。
 
 ### 未解决问题 / 后续项
-- 所有地标与角色当前为彩色方块占位，待补图后复调比例与碰撞箱。
-- 手机 Tilt 倾斜、微信内置浏览器打开速度与双 BGM 听感待上 `https://flyinghenanese1997.github.io/` 后实机验收。
-- 正式发布前将 🛠️ 快捷测试栏改为 `?debug=1` 隐藏参数。
+- GitHub Pages 对入口 `index.html` 有约 10 分钟 CDN 缓存；分发新版试玩链接时附带 `?v=20261228a` 可避免命中入口缓存。

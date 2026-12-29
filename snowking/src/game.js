@@ -11,13 +11,20 @@
   const IS_DEBUG = new URLSearchParams(window.location.search).get('debug') === '1';
   const stageWrap = document.getElementById('stage-wrap');
   const overlayTitle = document.getElementById('overlay-title');
+  const overlayPause = document.getElementById('overlay-pause');
   const overlayEnd = document.getElementById('overlay-end');
   const btnStart = document.getElementById('btn-start');
   const btnRetry = document.getElementById('btn-retry');
   const btnSkip = document.getElementById('btn-skip');
+  const btnPause = document.getElementById('btn-pause');
+  const pauseBadge = document.getElementById('pause-badge');
+  const pauseTitle = document.getElementById('pause-title');
   const btnUltSide = document.getElementById('btn-ult-side');
-  const ultSideDot = document.getElementById('ult-side-dot');
   const btnTilt = document.getElementById('btn-tilt');
+  const btnTiltRecal = document.getElementById('btn-tilt-recal');
+  const btnPauseMute = document.getElementById('btn-pause-mute');
+  const btnResume = document.getElementById('btn-resume');
+  const btnPauseRestart = document.getElementById('btn-pause-restart');
   const btnMute = document.getElementById('btn-mute');
   const btnDebugToggle = document.getElementById('btn-debug-toggle');
   const debugBar = document.getElementById('debug-bar');
@@ -145,10 +152,12 @@
     kissEvent: null, // Chongqing Flying Kiss two-arm clamp sequence { phase, timer, kissed, targetX, targetY, isRepeat }
     scriptFlags: {},
     spawnTimer: 0,
-    endCardShown: false
+    endCardShown: false,
+    paused: false
   };
 
   function resetGame() {
+    state.paused = false;
     state.time = 0;
     state.phaseTime = 0;
     state.comicPanel = 1;
@@ -686,7 +695,6 @@
     // Forward upper-arc deflect zone matching the Canton Tower visual sweep
     const hitR = 118;
     let reflectedAny = false;
-    let perfectAny = false;
 
     for (let i = state.enemyBullets.length - 1; i >= 0; i--) {
       const b = state.enemyBullets[i];
@@ -695,8 +703,6 @@
       const dist = Math.hypot(dx, dy);
       if (dist <= hitR && b.y <= p.y + 26) {
         if (b.reflectable) {
-          // HOMERUN! Manual close-range timing grants a PERFECT PARRY crit!
-          const isPerfect = isManual && dist <= 98;
           state.enemyBullets.splice(i, 1);
           const target = state.boss || state.miniBoss || state.enemies[0] || null;
           const targetX = target ? target.x : W / 2;
@@ -705,30 +711,22 @@
           state.playerBullets.push({
             x: b.x,
             y: b.y,
-            vx: Math.cos(angle) * (isPerfect ? 760 : 690),
-            vy: Math.sin(angle) * (isPerfect ? 760 : 690),
-            r: isPerfect ? 21 : 18,
-            damage: isPerfect ? 52 : 36,
-            kind: isPerfect ? 'perfect_homerun' : 'homerun'
+            vx: Math.cos(angle) * 710,
+            vy: Math.sin(angle) * 710,
+            r: 19,
+            damage: 42,
+            kind: 'homerun'
           });
           reflectedAny = true;
-          if (isPerfect) perfectAny = true;
           state.homeruns++;
           state.parryStreak++;
           state.parryStreakTimer = 5.0;
-          const bonusPts = isPerfect ? 750 : 500;
-          state.score += Math.round(bonusPts * state.scoreMult);
-          addUltCharge(isPerfect ? 24 : 18);
-          spawnParticles(b.x, b.y, isPerfect ? '#ffd166' : '#38e8ff', isPerfect ? 24 : 18, 240);
-          pushShockwave(b.x, b.y, isPerfect ? 120 : 88, isPerfect ? '#ffd166' : '#38e8ff', 0.3);
+          state.score += Math.round(600 * state.scoreMult);
+          addUltCharge(20);
+          spawnParticles(b.x, b.y, '#38e8ff', 20, 240);
+          pushShockwave(b.x, b.y, 96, '#38e8ff', 0.3);
           const streakTag = state.parryStreak >= 2 ? ` ×${state.parryStreak}` : '';
-          pushFloatText(
-            b.x,
-            b.y - 16,
-            isPerfect ? `⚡完美本垒打!${streakTag}` : `本垒打!${streakTag}`,
-            isPerfect ? '#ffd166' : '#38e8ff',
-            isPerfect ? 16 : 14
-          );
+          pushFloatText(b.x, b.y - 16, `本垒打!${streakTag}`, '#38e8ff', 15);
         } else {
           // Clear normal enemy bullets inside the front sweep
           state.enemyBullets.splice(i, 1);
@@ -742,6 +740,8 @@
       if (Math.hypot(e.x - p.x, e.y - (p.y - 28)) <= hitR && e.y <= p.y + 24) {
         if (e.shieldHp > 0) {
           e.shieldHp = 0;
+          state.shake = Math.max(state.shake, 4.8);
+          pushShockwave(e.x, e.y, 68, '#38e8ff', 0.26);
           pushFloatText(e.x, e.y - 16, '破盾!', '#38e8ff', 13);
         }
         e.hp -= 16;
@@ -751,11 +751,10 @@
     }
 
     if (reflectedAny) {
-      state.hitstop = perfectAny ? 0.1 : 0.075;
-      state.shake = perfectAny ? 13 : 10;
-      if (perfectAny) global.SoundFX.perfectParry();
-      else global.SoundFX.homerun();
-      spawnDanmakuWave('dm_homerun_', { count: 4, hype: 1, interval: 0.16, accentColor: perfectAny ? '#ffd166' : '#38e8ff' });
+      state.hitstop = 0.085;
+      state.shake = 11;
+      global.SoundFX.homerun();
+      spawnDanmakuWave('dm_homerun_', { count: 4, hype: 1, interval: 0.16, accentColor: '#38e8ff' });
     }
   }
 
@@ -988,6 +987,9 @@
     overlayEnd.classList.add('hidden');
     actionPads.classList.add('hidden');
     btnSkip.classList.add('hidden');
+    if (overlayPause) overlayPause.classList.add('hidden');
+    state.paused = false;
+    syncPauseUI();
     state.shake = 12;
     global.SoundFX.setBgmTempo(1.0);
     global.SoundFX.setBgmIntensity(0);
@@ -1013,6 +1015,9 @@
     global.SoundFX.stopBgm();
     actionPads.classList.add('hidden');
     btnSkip.classList.add('hidden');
+    if (overlayPause) overlayPause.classList.add('hidden');
+    state.paused = false;
+    syncPauseUI();
     const C = global.CopyStore;
     overlayEnd.classList.remove('end-transparent');
     document.getElementById('end-badge').textContent = '营救中断';
@@ -1090,6 +1095,7 @@
   function startPlay() {
     global.SoundFX.unlock();
     resetGame();
+    if (overlayPause) overlayPause.classList.add('hidden');
     overlayTitle.classList.add('hidden');
     overlayEnd.classList.add('hidden');
     state.mode = 'INTRO';
@@ -1097,6 +1103,7 @@
     state.comicPanelAge = 0;
     btnSkip.classList.remove('hidden');
     actionPads.classList.add('hidden');
+    syncPauseUI();
     global.SoundFX.setBgmTempo(1.0);
     global.SoundFX.setBgmIntensity(0);
     global.SoundFX.startBgm('yeshanghai', {
@@ -1163,6 +1170,7 @@
 
   // --- Update Loop ---
   function update(dt) {
+    if (state.paused) return;
     state.time += dt;
     if (state.hitstop > 0) {
       state.hitstop -= dt;
@@ -1893,6 +1901,10 @@
           shootCd: 2.2
         });
       }
+    } else if (kind === 'sniper_single') {
+      // Gentle first sniper introduction: solo sniper + 1 shielded escort
+      createEnemy('sniper', W * 0.28, -40, { targetY: 118, aiTimer: 1.05 });
+      createEnemy('shield_ufo', W * 0.64, -55, { swayAmp: 22, vy: 54 });
     } else if (kind === 'sniper_escort') {
       createEnemy('sniper', W * 0.2, -40, { targetY: 118, aiTimer: 0.9 });
       createEnemy('sniper', W * 0.8, -40, { targetY: 118, aiTimer: 1.35 });
@@ -1932,7 +1944,7 @@
     if (t >= 21.0 && !F.gates1) { F.gates1 = true; spawnDualGates(); }
 
     // --- ACT 2.2: Elite Rush & Big Pants Speedrun + Mini-Boss (24.5s - 52s) ---
-    if (t >= 25.5 && !F.w5) { F.w5 = true; spawnFormation('sniper_escort'); }
+    if (t >= 25.5 && !F.w5) { F.w5 = true; spawnFormation('sniper_single'); }
     if (t >= 31.5 && !F.w6) { F.w6 = true; spawnFormation('drone_wing'); }
     if (t >= 36.2 && !F.cctv1) { F.cctv1 = true; spawnPickup('cctv', W * 0.5); }
     if (t >= 38.2 && !F.w7) { F.w7 = true; spawnFormation('skewer_rush'); }
@@ -2055,7 +2067,7 @@
     // Reflectable purple orbs for Canton Tower counterplay
     mb.orbCd -= dt;
     if (mb.orbCd <= 0) {
-      mb.orbCd = 3.3;
+      mb.orbCd = state.player.cantonTimer > 0 ? 2.2 : 3.2;
       const baseAng = Math.atan2(state.player.y - mb.y, state.player.x - mb.x);
       for (const off of [-0.2, 0.2]) {
         pushEnemyBullet({
@@ -2112,16 +2124,39 @@
         state.enemiesDefeated += 3;
         state.score += Math.round(1800 * state.scoreMult);
         addUltCharge(22);
-        state.shake = 12;
+        state.hitstop = Math.max(state.hitstop, 0.055);
+        state.shake = 15;
+        state.whiteFlash = Math.max(state.whiteFlash, 0.28);
         clearNormalEnemyBullets(mb.x, mb.y, Infinity, '#ffd166', 25);
-        pushShockwave(mb.x, mb.y, 210, '#ffd166', 0.45);
-        spawnParticles(mb.x, mb.y, '#ffd166', 36, 240);
+        pushShockwave(mb.x, mb.y, 220, '#ffd166', 0.48);
+        pushShockwave(mb.x, mb.y, 130, '#ff4d6d', 0.32);
+        spawnParticles(mb.x, mb.y, '#ffd166', 26, 260);
+        spawnParticles(mb.x, mb.y, '#ff4d6d', 14, 210);
         spawnPickup('power', mb.x, mb.y + 10);
+        global.SoundFX.heavyExplosion();
         global.SoundFX.bossPhase();
         showBanner(C.get('banner_miniboss_clear_title'), C.get('banner_miniboss_clear_sub'), 2.6);
       }
       global.SoundFX.setBgmIntensity(0);
       state.miniBoss = null;
+    }
+  }
+
+  function fireBossCantonOrbs(b, count = 2) {
+    if (!b || !state.player) return;
+    const baseAng = Math.atan2(state.player.y - b.y, state.player.x - b.x);
+    const emitY = b.phase === 1 ? b.y + 72 : b.phase === 2 ? b.y + 14 : b.y - 24;
+    for (let i = 0; i < count; i++) {
+      const spread = count === 1 ? 0 : (i - (count - 1) / 2) * 0.25;
+      const a = baseAng + spread;
+      pushEnemyBullet({
+        x: b.x,
+        y: emitY,
+        vx: Math.cos(a) * 165,
+        vy: Math.sin(a) * 165,
+        r: 15,
+        reflectable: true
+      });
     }
   }
 
@@ -2156,15 +2191,17 @@
         b.p2Time = 0;
         b.p2CantonResupplied = false;
         b.shootCd = 1.0;
-        b.orbCd = 1.8;
+        b.orbCd = 0.35;
         // Guarantee Canton Tower drops promptly upon entering P2
         b.propDropCd = 0.7;
-        state.shake = 14;
+        state.hitstop = Math.max(state.hitstop, 0.06);
+        state.shake = 16;
         state.whiteFlash = 0.4;
         clearNormalEnemyBullets(b.x, b.y, Infinity, '#38e8ff', 20);
         pushShockwave(b.x, b.y + 85, 220, '#38e8ff', 0.48);
         spawnParticles(b.x, b.y + 85, '#38e8ff', 34, 240);
         pushFloatText(b.x, b.y + 60, '💥 推进器已拆毁!', '#38e8ff', 16);
+        global.SoundFX.heavyExplosion();
         global.SoundFX.bossPhase();
         showBanner(C.get('boss_p2_break'), C.get('boss_p2_hint'), 3.2);
       } else if (b.phase === 2) {
@@ -2176,6 +2213,7 @@
         b.stunTimer = 0;
         b.laserState = 'idle';
         b.laserTimer = 3.2;
+        b.orbCd = 0.6;
         b.p3Cycle = 0;
         b.p3BurstState = 'idle';
         b.p3BurstTimer = 0;
@@ -2183,7 +2221,8 @@
         b.p3SummonCd = 4.5;
         // Guarantee Flying Kiss drops promptly upon entering P3
         b.propDropCd = 0.7;
-        state.shake = 16;
+        state.hitstop = Math.max(state.hitstop, 0.06);
+        state.shake = 18;
         state.whiteFlash = 0.5;
         clearNormalEnemyBullets(b.x, b.y, Infinity, '#ff3b5c', 20);
         pushShockwave(b.x, b.y, 240, '#ff3b5c', 0.5);
@@ -2191,6 +2230,7 @@
         pushFloatText(b.x, b.y - 10, '💥 外星触手已清除!', '#ff8fab', 16);
         global.SoundFX.setBgmTempo(1.18);
         global.SoundFX.setBgmIntensity(2);
+        global.SoundFX.heavyExplosion();
         global.SoundFX.bossPhase();
         showBanner(C.get('boss_p3_break'), C.get('boss_p3_ult'), 3.2);
         // Neither Fulushou nor Lujiazui Trio reinforces during Boss phase
@@ -2202,11 +2242,13 @@
         state.score += Math.round(5000 * state.scoreMult);
         state.enemyBullets = [];
         state.enemies = [];
-        state.shake = 18;
+        state.hitstop = Math.max(state.hitstop, 0.08);
+        state.shake = 20;
         state.whiteFlash = 0.85;
         state.bossDeathTimer = 0.58;
         pushShockwave(b.x, b.y, 260, '#ffd166', 0.55);
         spawnParticles(b.x, b.y, '#ffd166', 48, 280);
+        global.SoundFX.heavyExplosion();
         global.SoundFX.bossPhase();
         return;
       }
@@ -2330,7 +2372,7 @@
       if (
         b.phaseDropped[2] &&
         !b.p2CantonResupplied &&
-        b.p2Time >= 13.0 &&
+        b.p2Time >= 11.0 &&
         state.player.cantonTimer <= 0.4 &&
         !state.pickups.some((pk) => pk.type === 'canton')
       ) {
@@ -2340,21 +2382,9 @@
 
       b.orbCd -= dt;
       if (b.orbCd <= 0) {
-        b.orbCd = 2.65;
-        const baseAng = Math.atan2(state.player.y - b.y, state.player.x - b.x);
-        const count = b.hp / b.maxHp < 0.5 ? 3 : 2;
-        for (let i = 0; i < count; i++) {
-          const spread = (i - (count - 1) / 2) * 0.26;
-          const a = baseAng + spread;
-          pushEnemyBullet({
-            x: b.x,
-            y: b.y + 14,
-            vx: Math.cos(a) * 162,
-            vy: Math.sin(a) * 162,
-            r: 15,
-            reflectable: true
-          });
-        }
+        b.orbCd = state.player.cantonTimer > 0 ? 1.65 : 2.35;
+        const count = state.player.cantonTimer > 0 || b.hp / b.maxHp < 0.5 ? 3 : 2;
+        fireBossCantonOrbs(b, count);
       }
     } else {
       // P3: 4-beat climax cycle (11.2s):
@@ -2431,18 +2461,8 @@
         b.p3BurstState = 'idle';
         b.orbCd -= dt;
         if (b.orbCd <= 0) {
-          b.orbCd = 2.2;
-          const baseAng = Math.atan2(state.player.y - b.y, state.player.x - b.x);
-          for (const off of [-0.22, 0.22]) {
-            pushEnemyBullet({
-              x: b.x,
-              y: b.y - 24,
-              vx: Math.cos(baseAng + off) * 168,
-              vy: Math.sin(baseAng + off) * 168,
-              r: 15,
-              reflectable: true
-            });
-          }
+          b.orbCd = state.player.cantonTimer > 0 ? 1.75 : 2.2;
+          fireBossCantonOrbs(b, 2);
         }
       } else {
         b.p3BurstState = 'idle';
@@ -2486,6 +2506,15 @@
           b.laserState = 'idle';
           b.laserTimer = 3.6;
         }
+      }
+    }
+
+    // Whenever Canton Tower is active in P1 or P3 outside beat 3, feed reflectable orbs reliably
+    if (b.phase !== 2 && state.player.cantonTimer > 0 && !(b.phase === 3 && b.p3Cycle >= 6.4 && b.p3Cycle < 9.6)) {
+      b.orbCd -= dt;
+      if (b.orbCd <= 0) {
+        b.orbCd = 1.75;
+        fireBossCantonOrbs(b, 2);
       }
     }
   }
@@ -2628,7 +2657,8 @@
             const ramPts = e.type === 'kamikaze' ? 350 : 220;
             state.score += Math.round(ramPts * state.scoreMult);
             addUltCharge(3.5);
-            state.shake = Math.max(state.shake, 6);
+            state.shake = Math.max(state.shake, 7.5);
+            pushShockwave(e.x, e.y, 82, '#38e8ff', 0.26);
             spawnParticles(e.x, e.y, '#38e8ff', 22, 260);
             spawnParticles(e.x, e.y, '#ffffff', 10, 180);
             pushFloatText(e.x, e.y - 12, `撞爆 +${Math.round(ramPts * state.scoreMult)}`, '#38e8ff', 13);
@@ -2653,11 +2683,29 @@
           } else if (Math.random() < 0.45) {
             spawnPickup('charge', e.x, e.y);
           }
-        } else if (e.dropCharge) {
-          spawnPickup('charge', e.x, e.y);
+          state.hitstop = Math.max(state.hitstop, 0.032);
+          state.shake = Math.max(state.shake, 10.5);
+          pushShockwave(e.x, e.y, 118, '#ffd166', 0.36);
+          pushShockwave(e.x, e.y, 72, '#ff4d6d', 0.24);
+          spawnParticles(e.x, e.y, '#ffd166', 16, 230);
+          spawnParticles(e.x, e.y, '#ff4d6d', 12, 190);
+          spawnParticles(e.x, e.y, '#ffffff', 6, 150);
+          global.SoundFX.heavyExplosion();
+        } else if (e.type === 'drone' || e.type === 'sniper') {
+          if (e.dropCharge) spawnPickup('charge', e.x, e.y);
+          state.shake = Math.max(state.shake, 6.5);
+          pushShockwave(e.x, e.y, 78, '#ff9f1c', 0.28);
+          spawnParticles(e.x, e.y, '#ffd166', 12, 195);
+          spawnParticles(e.x, e.y, '#ff6b4a', 10, 165);
+          global.SoundFX.eliteExplosion();
+        } else {
+          if (e.dropCharge) spawnPickup('charge', e.x, e.y);
+          state.shake = Math.max(state.shake, 2.8);
+          pushShockwave(e.x, e.y, 42, '#ffd166', 0.2);
+          spawnParticles(e.x, e.y, '#ff9f1c', 8, 175);
+          spawnParticles(e.x, e.y, '#38ff8c', 6, 140);
+          global.SoundFX.enemyPop();
         }
-        spawnParticles(e.x, e.y, '#38ff8c', 12, 160);
-        global.SoundFX.enemyPop();
         state.enemies.splice(i, 1);
       } else if (e.y > H + 60 || e.x < -60 || e.x > W + 60) {
         state.enemies.splice(i, 1);
@@ -2686,6 +2734,27 @@
           p.cantonTimer = 9.5;
           p.swingAutoCd = 0.25;
           global.SoundFX.gate();
+          // Guarantee reflectable purple orbs are immediately in the air during Boss / Mini-Boss fights!
+          if (!state.enemyBullets.some((eb) => eb.reflectable)) {
+            if (state.boss && state.boss.y >= state.boss.targetY - 25 && state.boss.phaseInvuln <= 0 && state.boss.stunTimer <= 0) {
+              fireBossCantonOrbs(state.boss, 2);
+              state.boss.orbCd = 1.65;
+            } else if (state.miniBoss && state.miniBoss.y >= state.miniBoss.targetY - 25) {
+              const mb = state.miniBoss;
+              const baseAng = Math.atan2(p.y - mb.y, p.x - mb.x);
+              for (const off of [-0.2, 0.2]) {
+                pushEnemyBullet({
+                  x: mb.x,
+                  y: mb.y + 24,
+                  vx: Math.cos(baseAng + off) * 165,
+                  vy: Math.sin(baseAng + off) * 165,
+                  r: 14,
+                  reflectable: true
+                });
+              }
+              mb.orbCd = 2.2;
+            }
+          }
           spawnPropDanmaku('canton', 'dm_canton_', 'dm_canton_re_', {
             count: 6,
             repeatCount: 4,
@@ -2798,14 +2867,21 @@
       for (const e of state.enemies) {
         if (b.hitIds && b.hitIds.has(e)) continue;
         if (Math.abs(b.x - e.x) < e.w * 0.55 + b.r && Math.abs(b.y - e.y) < e.h * 0.55 + b.r) {
-          const heavyBreak = b.kind === 'opener' || b.kind === 'homerun' || b.kind === 'perfect_homerun';
+          const heavyBreak = b.kind === 'opener' || b.kind === 'homerun';
           if (e.shieldHp > 0) {
+            const hadShield = true;
             if (heavyBreak) {
               e.shieldHp = 0;
               e.hp -= b.damage * 0.7;
-              pushFloatText(e.x, e.y - 18, '破盾!', '#38e8ff', 13);
             } else {
               e.shieldHp = Math.max(0, e.shieldHp - b.damage * 0.65);
+            }
+            if (hadShield && e.shieldHp <= 0) {
+              state.shake = Math.max(state.shake, 4.8);
+              pushShockwave(e.x, e.y, 68, '#38e8ff', 0.26);
+              spawnParticles(e.x, e.y, '#38e8ff', 14, 185);
+              pushFloatText(e.x, e.y - 18, '破盾!', '#38e8ff', 13);
+              global.SoundFX.shieldBreak();
             }
           } else {
             e.hp -= b.damage;
@@ -2844,7 +2920,7 @@
             pushFloatText(mb.x, mb.y - 26, '破防 +25%!', '#72efdd', 14);
           }
           hit = true;
-          spawnParticles(b.x, b.y, b.kind === 'homerun' || b.kind === 'perfect_homerun' ? '#38e8ff' : '#ffd166', 8, 150);
+          spawnParticles(b.x, b.y, b.kind === 'homerun' ? '#38e8ff' : '#ffd166', 8, 150);
         }
       }
 
@@ -2859,9 +2935,9 @@
               bs.vulnerableTimer = 4.5;
               pushFloatText(bs.x, bs.y - 36, '开瓶破防 +25%!', '#72efdd', 15);
             }
-            if (b.kind === 'homerun' || b.kind === 'perfect_homerun') {
-              state.shake = b.kind === 'perfect_homerun' ? 12 : 9;
-              spawnParticles(b.x, b.y, b.kind === 'perfect_homerun' ? '#ffd166' : '#38e8ff', 22, 240);
+            if (b.kind === 'homerun') {
+              state.shake = 10;
+              spawnParticles(b.x, b.y, '#38e8ff', 22, 240);
               // In Boss P2, landing 2 reflected orbs stuns the tentacle turret!
               if (bs.phase === 2 && bs.stunTimer <= 0) {
                 bs.p2ParryHits++;
@@ -3352,8 +3428,8 @@
     for (const b of state.playerBullets) {
       if (b.kind === 'opener') {
         S.drawSprite(ctx, 'prop_lujiazui_opener', b.x - 28, b.y - 68, 56, 136, { time: state.time });
-      } else if (b.kind === 'homerun' || b.kind === 'perfect_homerun') {
-        ctx.fillStyle = b.kind === 'perfect_homerun' ? '#ffd166' : '#38e8ff';
+      } else if (b.kind === 'homerun') {
+        ctx.fillStyle = '#38e8ff';
         ctx.beginPath();
         ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
         ctx.fill();
@@ -3369,8 +3445,13 @@
     // Enemy bullets
     for (const b of state.enemyBullets) {
       if (b.reflectable) {
-        // Big glowing purple reflectable orb (begging to be hit by Guangzhou Tower!)
+        // Big glowing purple reflectable orb with spinning cyan highlight ring (begging to be hit by Guangzhou Tower!)
         ctx.save();
+        ctx.fillStyle = 'rgba(199, 125, 255, 0.28)';
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, b.r + 5, 0, Math.PI * 2);
+        ctx.fill();
+
         ctx.fillStyle = '#c77dff';
         ctx.strokeStyle = '#ffffff';
         ctx.lineWidth = 2.5;
@@ -3378,7 +3459,16 @@
         ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
-        S.drawLabel(ctx, '弹', b.x, b.y, '#ffffff', 11);
+
+        ctx.strokeStyle = '#38e8ff';
+        ctx.lineWidth = 2;
+        ctx.setLineDash([6, 5]);
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, b.r + 3, state.time * 5, state.time * 5 + Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        S.drawLabel(ctx, '弹', b.x, b.y, '#ffffff', 12);
         ctx.restore();
       } else {
         ctx.fillStyle = b.color || '#ff4d6d';
@@ -3387,7 +3477,7 @@
         ctx.fill();
         ctx.fillStyle = '#fff3b0';
         ctx.beginPath();
-        ctx.arc(b.x, b.y, b.r * 0.45, 0, Math.PI * 2);
+        ctx.arc(b.x, b.y, b.r * 0.48, 0, Math.PI * 2);
         ctx.fill();
       }
     }
@@ -4159,10 +4249,23 @@
 
   window.addEventListener('blur', clearInputs);
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) clearInputs();
+    if (document.hidden) {
+      clearInputs();
+      if ((state.mode === 'ASCENT' || state.mode === 'BOSS') && !state.paused) {
+        setPaused(true);
+      }
+    }
   });
 
   window.addEventListener('keydown', (e) => {
+    if (e.code === 'Escape' || e.code === 'KeyP') {
+      if (state.mode === 'ASCENT' || state.mode === 'BOSS' || state.mode === 'INTRO' || state.mode === 'INTRO_LAUNCH') {
+        e.preventDefault();
+        setPaused(!state.paused);
+      }
+      return;
+    }
+    if (state.paused) return;
     keys[e.code] = true;
     if (e.code === 'Space' || e.code === 'KeyJ') {
       if (state.mode === 'INTRO') {
@@ -4211,37 +4314,108 @@
     triggerUlt();
   });
 
-  // --- Ult Button Corner Switch (Bottom-Left vs Bottom-Right) ---
+  // --- Ult Button Corner Switch & Pause/Settings Modal ---
   let ultSide = 'right';
   try {
     if (localStorage.getItem('snowking_ult_side') === 'left') ultSide = 'left';
   } catch (_err) {}
 
+  function syncPauseUI() {
+    const inGame =
+      state.mode === 'INTRO' ||
+      state.mode === 'INTRO_LAUNCH' ||
+      state.mode === 'ASCENT' ||
+      state.mode === 'BOSS';
+    if (btnPause) {
+      btnPause.textContent = inGame ? '⏸️' : '⚙️';
+      btnPause.title = inGame ? '暂停 / 操控设置' : '操控设置';
+    }
+    if (pauseBadge) pauseBadge.textContent = inGame ? '游戏暂停' : '操控设置';
+    if (pauseTitle) pauseTitle.textContent = inGame ? '休息一下 · 调整操控' : '调整顺手的操作方式';
+    if (btnResume) btnResume.textContent = inGame ? '继续战斗' : '完成设置';
+    if (btnPauseRestart) btnPauseRestart.classList.toggle('hidden', !inGame);
+
+    if (btnUltSide) {
+      btnUltSide.textContent = ultSide === 'left' ? '🚀 大招位置：左下角（点击换边）' : '🚀 大招位置：右下角（点击换边）';
+      btnUltSide.classList.toggle('active', ultSide === 'left');
+    }
+    if (btnTilt) {
+      btnTilt.textContent = tilt.enabled ? '📱 手机倾斜操控：已开启（点击关闭）' : '📱 手机倾斜操控：已关闭（点击开启）';
+      btnTilt.classList.toggle('active', tilt.enabled);
+    }
+    if (btnTiltRecal) {
+      btnTiltRecal.classList.toggle('hidden', !tilt.enabled);
+    }
+    const mutedNow = global.SoundFX.isMuted();
+    if (btnMute) btnMute.textContent = mutedNow ? '🔇' : '🔊';
+    if (btnPauseMute) {
+      btnPauseMute.textContent = mutedNow ? '🔇 音效与音乐：已静音' : '🔊 音效与音乐：开启';
+      btnPauseMute.classList.toggle('active', !mutedNow);
+    }
+  }
+
+  function setPaused(flag) {
+    const next = !!flag;
+    state.paused = next;
+    if (next) clearInputs();
+    if (overlayPause) overlayPause.classList.toggle('hidden', !next);
+    const inGame =
+      state.mode === 'INTRO' ||
+      state.mode === 'INTRO_LAUNCH' ||
+      state.mode === 'ASCENT' ||
+      state.mode === 'BOSS';
+    if (inGame) {
+      global.SoundFX.setPaused(next);
+    }
+    syncPauseUI();
+  }
+
   function applyUltSide(side, showToast = false) {
     ultSide = side === 'left' ? 'left' : 'right';
     if (actionPads) actionPads.classList.toggle('left-side', ultSide === 'left');
-    if (ultSideDot) ultSideDot.setAttribute('cx', ultSide === 'left' ? '8.5' : '15.5');
-    if (btnUltSide) {
-      btnUltSide.classList.toggle('active', ultSide === 'left');
-      btnUltSide.title = ultSide === 'left' ? '切换大招位置（当前：左下角）' : '切换大招位置（当前：右下角）';
-    }
     try {
       localStorage.setItem('snowking_ult_side', ultSide);
     } catch (_err) {}
+    syncPauseUI();
     if (showToast) {
       showBanner(
         ultSide === 'left' ? '🚀 大招已移至左下角' : '🚀 大招已移至右下角',
-        '随时可点击顶部图标切换左右',
+        '随时可在暂停/设置中切换左右',
         1.6
       );
     }
   }
   applyUltSide(ultSide, false);
 
+  if (btnPause) {
+    btnPause.addEventListener('click', () => {
+      global.SoundFX.unlock();
+      setPaused(!state.paused);
+    });
+  }
+  if (btnResume) {
+    btnResume.addEventListener('click', () => {
+      global.SoundFX.unlock();
+      setPaused(false);
+    });
+  }
+  if (btnPauseRestart) {
+    btnPauseRestart.addEventListener('click', () => {
+      setPaused(false);
+      startPlay();
+    });
+  }
   if (btnUltSide) {
     btnUltSide.addEventListener('click', () => {
       global.SoundFX.unlock();
       applyUltSide(ultSide === 'left' ? 'right' : 'left', true);
+    });
+  }
+  if (btnTiltRecal) {
+    btnTiltRecal.addEventListener('click', () => {
+      if (!tilt.enabled) return;
+      recalibrateTilt();
+      showBanner('🧭 握姿零点已重新校准', '恢复战斗后即按当前角度操控', 1.6);
     });
   }
 
@@ -4308,14 +4482,11 @@
     const silent = !!opts.silent;
     tilt.enabled = !!enable;
     recalibrateTilt();
-    if (btnTilt) {
-      btnTilt.classList.toggle('active', tilt.enabled);
-      btnTilt.title = tilt.enabled ? '倾斜操控已开启（点击关闭/重校准）' : '手机倾斜操控开关';
-    }
     if (tilt.enabled && !tilt.listening) {
       tilt.listening = true;
       window.addEventListener('deviceorientation', handleDeviceOrientation);
     }
+    syncPauseUI();
     if (!silent) {
       if (tilt.enabled) {
         showBanner('📱 倾斜操控已开启', '已自动校准握姿，轻倾手机走位！', 2.0);
@@ -4356,11 +4527,13 @@
     });
   }
 
-  btnMute.addEventListener('click', () => {
+  function toggleMute() {
     const next = !global.SoundFX.isMuted();
     global.SoundFX.setMuted(next);
-    btnMute.textContent = next ? '🔇' : '🔊';
-  });
+    syncPauseUI();
+  }
+  btnMute.addEventListener('click', toggleMute);
+  if (btnPauseMute) btnPauseMute.addEventListener('click', toggleMute);
 
   btnDebugToggle.addEventListener('click', () => {
     if (!IS_DEBUG) return;
@@ -4449,6 +4622,7 @@
   global.SpriteBank.preloadSprites();
   resetGame();
   applyCopyToDOM();
+  syncPauseUI();
   requestAnimationFrame(loop);
   global.CopyStore.load().then(() => {
     applyCopyToDOM();

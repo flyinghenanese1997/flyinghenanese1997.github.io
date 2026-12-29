@@ -193,24 +193,24 @@
     ctx.restore();
   }
 
-  function drawDialogBox(ctx, W, text, y) {
+  function drawDialogBox(ctx, W, text, y, fontSize = 16) {
     const lines = String(text || '').split('\n').filter((ln) => ln.length > 0);
-    const boxH = lines.length > 1 ? 62 : 54;
+    const lineH = Math.round(fontSize * 1.45);
+    const boxH = lines.length > 1 ? lines.length * lineH + 22 : Math.max(58, fontSize * 2.4 + 18);
     ctx.save();
-    ctx.fillStyle = 'rgba(10, 15, 34, 0.86)';
+    ctx.fillStyle = 'rgba(10, 15, 34, 0.88)';
     ctx.strokeStyle = '#ffd166';
-    ctx.lineWidth = 2;
+    ctx.lineWidth = 2.5;
     ctx.beginPath();
-    ctx.roundRect(18, y, W - 36, boxH, 14);
+    ctx.roundRect(16, y, W - 32, boxH, 14);
     ctx.fill();
     ctx.stroke();
     if (lines.length <= 1) {
-      global.SpriteBank.drawLabel(ctx, lines[0] || '', W / 2, y + boxH / 2, '#ffffff', 14);
+      global.SpriteBank.drawLabel(ctx, lines[0] || '', W / 2, y + boxH / 2, '#ffffff', fontSize);
     } else {
-      const lineH = 21;
       const startY = y + boxH / 2 - ((lines.length - 1) * lineH) / 2;
       lines.forEach((ln, idx) => {
-        global.SpriteBank.drawLabel(ctx, ln, W / 2, startY + idx * lineH, '#ffffff', 14);
+        global.SpriteBank.drawLabel(ctx, ln, W / 2, startY + idx * lineH, '#ffffff', fontSize);
       });
     }
     ctx.restore();
@@ -398,13 +398,13 @@
       const panicX = W / 2 - 38 + t * 34 + Math.sin(t * 26) * 10;
       S.drawSprite(ctx, 'boss_pearl_clean', W / 2 - 66, 175, 132, 240, { time: state.time });
       S.drawSprite(ctx, 'enemy_ufo', panicX, fleeY, 76, 44, { time: state.time });
-      drawDialogBox(ctx, W, C.get('end_win_1'), 76);
+      drawDialogBox(ctx, W, C.get('end_win_1'), 70, 17);
     } else if (t < 5.0) {
       const p = (t - 2.8) / 2.2;
       const carryX = W / 2 + (pearlCx - W / 2) * p;
       const carryY = 140 + p * (pearlBaseY - 120 - 140);
       S.drawSprite(ctx, 'ending_princess_carry', carryX - 96, carryY, 192, 128, { time: state.time });
-      drawDialogBox(ctx, W, C.get(isHiddenZZ ? 'end_win_2_zz' : 'end_win_2_sh'), 76);
+      drawDialogBox(ctx, W, C.get(isHiddenZZ ? 'end_win_2_zz' : 'end_win_2_sh'), 70, 17);
     } else {
       const slamT = t - 5.0;
       const slamOffset = slamT < 0.08 ? -26 * (1 - slamT / 0.08) : slamT < 0.28 ? Math.sin(((slamT - 0.08) / 0.2) * Math.PI) * -9 : 0;
@@ -422,7 +422,7 @@
         ctx.restore();
       }
       if (t < 6.0) {
-        S.drawLabel(ctx, isHiddenZZ ? '轰隆！稳稳插在郑州！' : '轰隆！完美归位陆家嘴！', pearlCx, pearlBaseY - pearlH - 18, '#ffd166', 14);
+        S.drawLabel(ctx, isHiddenZZ ? '轰隆！稳稳插在郑州！' : '轰隆！完美归位陆家嘴！', pearlCx, pearlBaseY - pearlH - 22, '#ffd166', 18);
       }
     }
 

@@ -106,7 +106,7 @@
       cfg.failed = true;
     }
   }
-  const AUDIO_VER = global.APP_VERSION || '20261224d';
+  const AUDIO_VER = global.APP_VERSION || '20261228a';
   probeCustomTrack('yeshanghai', `./assets/audio/ye_shanghai.mp3?v=${AUDIO_VER}`);
   probeCustomTrack('susanna', `./assets/audio/oh_susanna.mp3?v=${AUDIO_VER}`);
 
@@ -552,6 +552,27 @@
       return muted;
     },
 
+    setPaused(flag) {
+      const pause = !!flag;
+      if (pause) {
+        if (bgm.playing && !muted) {
+          stopAllCustomAudio(false);
+          if (bgm.timerId) {
+            clearInterval(bgm.timerId);
+            bgm.timerId = null;
+          }
+          if (ctx && ctx.state === 'running') {
+            ctx.suspend().catch(() => {});
+          }
+        }
+      } else if (bgm.playing && !muted) {
+        if (ctx && (ctx.state === 'suspended' || ctx.state === 'interrupted')) {
+          ctx.resume().catch(() => {});
+        }
+        this.startBgm(bgm.track, { onEnded: onBgmEnded, restart: false });
+      }
+    },
+
     snowball() {
       if (!throttleSfx('snowball', 90)) return;
       tone(540, 760, 0.055, 'triangle', 0.036);
@@ -692,6 +713,19 @@
     enemyPop() {
       if (!throttleSfx('enemyPop', 55)) return;
       tone(380, 130, 0.1, 'square', 0.045);
+    },
+
+    eliteExplosion() {
+      if (!throttleSfx('eliteExplosion', 75)) return;
+      tone(195, 44, 0.24, 'sawtooth', 0.1, 0);
+      tone(120, 34, 0.28, 'triangle', 0.1, 0.02);
+    },
+
+    heavyExplosion() {
+      if (!throttleSfx('heavyExplosion', 90)) return;
+      tone(240, 32, 0.36, 'sawtooth', 0.13, 0);
+      tone(140, 26, 0.42, 'triangle', 0.13, 0.03);
+      tone(420, 85, 0.16, 'square', 0.055, 0);
     },
 
     bossPhase() {
