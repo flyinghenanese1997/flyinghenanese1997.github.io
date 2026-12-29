@@ -75,7 +75,7 @@
   let flashCtx = null;
 
   function preloadSprites() {
-    const ver = global.APP_VERSION || '20261228a';
+    const ver = global.APP_VERSION || '20261228b';
     for (const id of AVAILABLE_SPRITES) {
       const img = new Image();
       img._loaded = false;
@@ -125,6 +125,109 @@
     ctx.save();
     switch (id) {
       case 'player_snowman': {
+        if (opts.backView) {
+          // Combat rear view: Snowman faces upward toward aliens, cape billowing toward the viewer!
+          const bodyGrad = ctx.createRadialGradient(cx, y + h * 0.62, 4, cx, y + h * 0.68, w * 0.46);
+          bodyGrad.addColorStop(0, '#ffffff');
+          bodyGrad.addColorStop(0.7, '#e6f2ff');
+          bodyGrad.addColorStop(1, '#a9d0ff');
+          ctx.fillStyle = bodyGrad;
+          ctx.strokeStyle = '#7bb6ff';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.ellipse(cx, y + h * 0.68, w * 0.39, h * 0.27, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+
+          // Cute white mittens reaching forward/upward into battle
+          ctx.fillStyle = '#f8fbff';
+          ctx.strokeStyle = '#7bb6ff';
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.arc(cx - w * 0.38, y + h * 0.48, 5.5, 0, Math.PI * 2);
+          ctx.arc(cx + w * 0.38, y + h * 0.48, 5.5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+
+          // Head (rear view: clean snowy dome, no face/nose)
+          const headGrad = ctx.createRadialGradient(cx, y + h * 0.27, 3, cx, y + h * 0.31, w * 0.35);
+          headGrad.addColorStop(0, '#ffffff');
+          headGrad.addColorStop(0.78, '#eaf4ff');
+          headGrad.addColorStop(1, '#b8daff');
+          ctx.fillStyle = headGrad;
+          ctx.strokeStyle = '#7bb6ff';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.ellipse(cx, y + h * 0.31, w * 0.33, h * 0.21, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+
+          // Gold crown on top of head (rear silhouette)
+          ctx.fillStyle = '#ffd166';
+          ctx.strokeStyle = '#f4a261';
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.moveTo(cx - 12, y + 12);
+          ctx.lineTo(cx - 10, y);
+          ctx.lineTo(cx - 3, y + 7);
+          ctx.lineTo(cx, y - 2);
+          ctx.lineTo(cx + 3, y + 7);
+          ctx.lineTo(cx + 10, y);
+          ctx.lineTo(cx + 12, y + 12);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+
+          // Red hero scarf around back of neck + fluttering scarf tails
+          const scarfWave = Math.sin(t * 14) * 4;
+          ctx.fillStyle = '#d90429';
+          roundRect(ctx, cx - w * 0.28, y + h * 0.42, w * 0.56, 7, 3.5);
+          ctx.fill();
+          ctx.beginPath();
+          ctx.moveTo(cx - 4, y + h * 0.47);
+          ctx.quadraticCurveTo(cx - 12 + scarfWave * 0.5, y + h * 0.62, cx - 16 + scarfWave, y + h * 0.72);
+          ctx.lineTo(cx - 7 + scarfWave, y + h * 0.73);
+          ctx.quadraticCurveTo(cx - 4 + scarfWave * 0.4, y + h * 0.6, cx + 2, y + h * 0.48);
+          ctx.closePath();
+          ctx.fill();
+
+          // Iconic Superman Red Cape draped over the back, billowing downward!
+          if (opts.cape !== false) {
+            const flutter = Math.sin(t * 16) * 6;
+            const capeGrad = ctx.createLinearGradient(cx, y + h * 0.44, cx, y + h + 16);
+            capeGrad.addColorStop(0, '#ff2e4c');
+            capeGrad.addColorStop(0.65, '#d90429');
+            capeGrad.addColorStop(1, '#9b0922');
+            ctx.fillStyle = capeGrad;
+            ctx.strokeStyle = '#ff8fab';
+            ctx.lineWidth = 1.4;
+            ctx.beginPath();
+            ctx.moveTo(cx - w * 0.29, y + h * 0.46);
+            ctx.lineTo(cx + w * 0.29, y + h * 0.46);
+            ctx.quadraticCurveTo(cx + w * 0.46 + flutter * 0.4, y + h * 0.76, cx + w * 0.6 + flutter, y + h + 15);
+            ctx.quadraticCurveTo(cx + flutter * 0.4, y + h + 9, cx - w * 0.6 + flutter * 0.6, y + h + 14);
+            ctx.quadraticCurveTo(cx - w * 0.44 + flutter * 0.3, y + h * 0.76, cx - w * 0.29, y + h * 0.46);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+
+            // Center cape fold line & golden shoulder clasps
+            ctx.strokeStyle = 'rgba(255, 190, 205, 0.35)';
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            ctx.moveTo(cx, y + h * 0.5);
+            ctx.quadraticCurveTo(cx + flutter * 0.25, y + h * 0.8, cx + flutter * 0.45, y + h + 9);
+            ctx.stroke();
+            ctx.fillStyle = '#ffd166';
+            ctx.beginPath();
+            ctx.arc(cx - w * 0.24, y + h * 0.47, 2.6, 0, Math.PI * 2);
+            ctx.arc(cx + w * 0.24, y + h * 0.47, 2.6, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          break;
+        }
+
+        // Front view (Title, Comic Intro, Ending)
         // Red Superman cape fluttering behind snowman with gold clasp
         if (opts.cape !== false) {
           const flutter = Math.sin(t * 16) * 6;

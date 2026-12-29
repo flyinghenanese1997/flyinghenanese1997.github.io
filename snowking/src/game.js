@@ -246,12 +246,17 @@
   function applyCopyToDOM() {
     const C = global.CopyStore;
     document.title = C.get('ui_title');
-    document.getElementById('text-title').textContent = C.get('ui_title');
-    document.getElementById('text-subtitle').textContent = C.get('ui_subtitle');
+    const titleEl = document.getElementById('text-title');
+    if (titleEl) titleEl.textContent = C.get('ui_title');
+    const subEl = document.getElementById('text-subtitle');
+    if (subEl) subEl.textContent = C.get('ui_subtitle');
     btnStart.textContent = C.get('ui_start_btn');
-    document.getElementById('text-tip-mobile').textContent = C.get('ui_tip_mobile');
-    document.getElementById('text-tip-pc').textContent = C.get('ui_tip_pc');
-    document.getElementById('label-ult').textContent = C.get('ui_btn_ult');
+    const tipMobileEl = document.getElementById('text-tip-mobile');
+    if (tipMobileEl) tipMobileEl.textContent = C.get('ui_tip_mobile');
+    const tipPcEl = document.getElementById('text-tip-pc');
+    if (tipPcEl) tipPcEl.textContent = C.get('ui_tip_pc');
+    const labelUltEl = document.getElementById('label-ult');
+    if (labelUltEl) labelUltEl.textContent = C.get('ui_btn_ult');
     btnSkip.textContent = C.get('ui_skip');
     if (IS_DEBUG) {
       copySourceNoteEl.textContent =
@@ -463,7 +468,7 @@
   function addUltCharge(amount) {
     const p = state.player;
     if (!p || amount <= 0 || state.cannon) return;
-    const mult = state.pickedGate1 === 'coin' ? 1.25 : 1.0;
+    const mult = state.pickedGate1 === 'coin' ? 1.25 : state.pickedGate1 === 'qiuku' ? 1.2 : 1.0;
     p.ultCharge = Math.min(100, p.ultCharge + amount * mult);
   }
 
@@ -1379,7 +1384,7 @@
   function triggerQiukuSlip(p) {
     if (!p || state.pickedGate1 !== 'qiuku' || p.qiukuSlipCd > 0 || p.qiukuSlipTimer > 0) return false;
     p.qiukuSlipTimer = 0.55;
-    p.qiukuSlipCd = 7.0;
+    p.qiukuSlipCd = 4.5;
     p.qiukuAfterimageCd = 0;
     p.qiukuSlipSlippedAny = false;
     pushShockwave(p.x, p.y, 74, '#90e0ef', 0.32);
@@ -2720,16 +2725,19 @@
       const pk = state.pickups[i];
       pk.y += pk.vy * dt;
 
-      // Gentle magnet pull for utility drops (power / charge / heal) so players never miss rewards!
+      // Magnet pull for ALL pickups (including landmark props: Flying Kiss, Canton Tower, Big Pants!)
       const dx = p.x - pk.x;
       const dy = p.y - pk.y;
       const dist = Math.hypot(dx, dy);
-      if ((pk.type === 'power' || pk.type === 'charge' || pk.type === 'heal') && dist < 135 && dist > 1) {
-        pk.x += (dx / dist) * 260 * dt;
-        pk.y += (dy / dist) * 260 * dt;
+      const isMajorProp = pk.type === 'canton' || pk.type === 'cctv' || pk.type === 'kiss';
+      const magnetRange = isMajorProp ? 220 : 175;
+      const magnetSpeed = isMajorProp ? 330 : 295;
+      if (pk.y > 24 && dist < magnetRange && dist > 1) {
+        pk.x += (dx / dist) * magnetSpeed * dt;
+        pk.y += (dy / dist) * magnetSpeed * dt;
       }
 
-      if (dist < 48) {
+      if (dist < (isMajorProp ? 54 : 48)) {
         if (pk.type === 'canton') {
           p.cantonTimer = 9.5;
           p.swingAutoCd = 0.25;
@@ -2833,7 +2841,7 @@
           p.shield = Math.min(p.maxShield, p.shield + 1);
           p.qiukuSlipCd = 0;
           p.qiukuSlipTimer = 0;
-          pushFloatText(p.x, p.y - 44, '🩲 秋裤流：丝滑+穿弹虚化!', '#90e0ef', 15);
+          pushFloatText(p.x, p.y - 44, '🩲 秋裤流：穿弹+大招速充!', '#90e0ef', 15);
           global.SoundFX.gate();
           spawnDanmakuWave('dm_qiuku_', { count: 6, hype: 1, interval: 0.2, accentColor: '#90e0ef' });
         } else if (g.type === 'coin') {
@@ -2990,7 +2998,7 @@
         if (p.qiukuSlipTimer > 0 && !b.reflectable && dist < b.r + 26) {
           b._dead = true;
           state.grazeCount++;
-          addUltCharge(1.6);
+          addUltCharge(2.0);
           state.score += Math.round(60 * state.scoreMult);
           spawnParticles(b.x, b.y, '#90e0ef', 7, 155);
           spawnParticles(b.x, b.y, '#ffffff', 4, 110);
@@ -3014,10 +3022,10 @@
         if (!b.grazed && dist < b.r + grazeOuter) {
           b.grazed = true;
           state.grazeCount++;
-          const grazeUlt = state.pickedGate1 === 'qiuku' ? 1.8 : 1.2;
+          const grazeUlt = state.pickedGate1 === 'qiuku' ? 2.2 : 1.2;
           addUltCharge(grazeUlt);
           if (state.pickedGate1 === 'qiuku' && p.qiukuSlipCd > 0) {
-            p.qiukuSlipCd = Math.max(0, p.qiukuSlipCd - 0.45);
+            p.qiukuSlipCd = Math.max(0, p.qiukuSlipCd - 0.6);
           }
           state.score += Math.round(25 * state.scoreMult);
           spawnParticles((p.x + b.x) / 2, (p.y + b.y) / 2, '#fff3b0', 3, 95);
@@ -3762,7 +3770,7 @@
           ctx.arc(p.x, p.y, 35, state.time * 2.2, state.time * 2.2 + Math.PI * 2);
           ctx.stroke();
         } else {
-          const prog = Math.max(0, Math.min(1, 1 - p.qiukuSlipCd / 7.0));
+          const prog = Math.max(0, Math.min(1, 1 - p.qiukuSlipCd / 4.5));
           ctx.strokeStyle = 'rgba(144, 224, 239, 0.42)';
           ctx.lineWidth = 2;
           ctx.beginPath();
@@ -3834,7 +3842,7 @@
       if ((p.invuln > 0 && Math.floor(state.time * 16) % 2 === 0) || p.qiukuSlipTimer > 0) {
         ctx.globalAlpha = p.qiukuSlipTimer > 0 ? 0.62 : 0.4;
       }
-      S.drawSprite(ctx, 'player_snowman', -p.w / 2, -p.h / 2, p.w, p.h, { time: state.time, cape: true });
+      S.drawSprite(ctx, 'player_snowman', -p.w / 2, -p.h / 2, p.w, p.h, { time: state.time, cape: true, backView: true });
       ctx.restore();
 
       // Subtle core hitbox indicator dot so no-hit runners can read graze margins clearly!
