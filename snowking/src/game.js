@@ -4329,12 +4329,14 @@
   } catch (_err) {}
 
   function syncPauseUI() {
+    const isEnding = state.mode === 'ENDING_WIN' || state.mode === 'ENDING_LOSE';
     const inGame =
       state.mode === 'INTRO' ||
       state.mode === 'INTRO_LAUNCH' ||
       state.mode === 'ASCENT' ||
       state.mode === 'BOSS';
     if (btnPause) {
+      btnPause.classList.toggle('hidden', isEnding);
       btnPause.textContent = inGame ? '⏸️' : '⚙️';
       btnPause.title = inGame ? '暂停 / 操控设置' : '操控设置';
     }

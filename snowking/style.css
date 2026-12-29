@@ -275,6 +275,10 @@ html, body {
   padding: 20px 18px;
 }
 
+#overlay-pause {
+  z-index: 30;
+}
+
 .pause-card {
   max-width: 360px;
 }

@@ -75,7 +75,7 @@
   let flashCtx = null;
 
   function preloadSprites() {
-    const ver = global.APP_VERSION || '20261228b';
+    const ver = global.APP_VERSION || '20261228c';
     for (const id of AVAILABLE_SPRITES) {
       const img = new Image();
       img._loaded = false;

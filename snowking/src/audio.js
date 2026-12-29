@@ -106,7 +106,7 @@
       cfg.failed = true;
     }
   }
-  const AUDIO_VER = global.APP_VERSION || '20261228b';
+  const AUDIO_VER = global.APP_VERSION || '20261228c';
   probeCustomTrack('yeshanghai', `./assets/audio/ye_shanghai.mp3?v=${AUDIO_VER}`);
   probeCustomTrack('susanna', `./assets/audio/oh_susanna.mp3?v=${AUDIO_VER}`);
 
