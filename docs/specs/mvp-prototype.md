@@ -22,7 +22,7 @@
 
 ## 3. 验收与结果
 
-### 改动文件（截至 `agy/mvp-prototype` 最新版本 `v20261228c`）
+### 改动文件（截至 `agy/mvp-prototype` 最新版本 `v20261228d`）
 - `index.html`、`style.css`：精简标题卡片、9:16 竖屏响应式舞台、左下/右下可切换大招按键（保持 `89×89px`）、⏸️ 暂停与操控设置弹窗（内含大招换边、手机倾斜操控开关/重校准、静音、重开）、🔊静音、🛠️原型快捷测试栏（`?debug=1`）、放大加粗的结局战报卡片
 - `data/copy.txt`：独立可编辑纯文本文案与滚屏弹幕池（`ID = 文案` 格式）
 - `assets/sprites/`：20 张地标与角色透明底 PNG 抠图与双结局背景图
@@ -40,4 +40,4 @@
 - 本地仓库已配置独立作者 `flyinghenanese1997 <flyinghenanese1997@users.noreply.github.com>`。
 
 ### 未解决问题 / 后续项
-- GitHub Pages 对入口 `index.html` 有约 10 分钟 CDN 缓存；分发新版试玩链接时附带 `?v=20261228c` 可避免命中入口缓存。
+- GitHub Pages 对入口 `index.html` 有约 10 分钟 CDN 缓存；分发新版试玩链接时附带 `?v=20261228d` 可避免命中入口缓存。

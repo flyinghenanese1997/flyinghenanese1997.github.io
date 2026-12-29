@@ -216,8 +216,8 @@
       w: 48,
       h: 64,
       speed: 310,
-      hp: 5,
-      maxHp: 5,
+      hp: 3,
+      maxHp: 3,
       shield: 0,
       maxShield: 2,
       invuln: 0,
@@ -3934,8 +3934,7 @@
 
     // Top-left HP & score (auto-fit pill width so '✨无伤' never overflows)
     ctx.save();
-    let hearts = '';
-    for (let i = 0; i < p.maxHp; i++) hearts += i < p.hp ? '❤️' : '🤍';
+    let hearts = p.hp > 0 ? '❤️'.repeat(p.hp) : '💔';
     if (p.shield > 0) hearts += ' 🛡️'.repeat(p.shield);
     ctx.font = '700 13px "PingFang SC", "Microsoft YaHei", sans-serif';
     const noHitTag = state.damageTaken === 0 ? ' · ✨无伤' : '';
