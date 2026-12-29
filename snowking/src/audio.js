@@ -4,6 +4,7 @@
   let towerNoiseBuf = null;
   let hatNoiseBuf = null;
   let muted = false;
+  let paused = false;
   let pausedByVisibility = false;
   const lastSfxMs = {};
 
@@ -106,7 +107,7 @@
       cfg.failed = true;
     }
   }
-  const AUDIO_VER = global.APP_VERSION || '20261228d';
+  const AUDIO_VER = global.APP_VERSION || '20261228e';
   probeCustomTrack('yeshanghai', `./assets/audio/ye_shanghai.mp3?v=${AUDIO_VER}`);
   probeCustomTrack('susanna', `./assets/audio/oh_susanna.mp3?v=${AUDIO_VER}`);
 
@@ -124,7 +125,7 @@
   };
 
   function resyncSynthBgmIfNeeded() {
-    if (!bgm.playing || muted || !ctx || ctx.state !== 'running') return;
+    if (paused || !bgm.playing || muted || !ctx || ctx.state !== 'running') return;
     if (SoundFX.isCustomTrackActive(bgm.track)) return;
     const isJazz = bgm.track === 'yeshanghai';
     const mult = Number.isFinite(bgm.tempoMult) && bgm.tempoMult > 0 ? bgm.tempoMult : 1.0;
@@ -151,7 +152,7 @@
   }
 
   function ensureCtx(fromUserGesture = false) {
-    if (muted) return null;
+    if (muted || paused) return null;
     try {
       if (ctx && ctx.state === 'closed') {
         ctx = null;
@@ -443,12 +444,13 @@
     },
 
     startBgm(track = 'susanna', opts = {}) {
+      if (opts.restart) paused = false;
       const switching = bgm.track !== track;
       bgm.track = track;
       bgm.playing = true;
       onBgmEnded = typeof opts.onEnded === 'function' ? opts.onEnded : null;
 
-      if (muted) {
+      if (muted || paused) {
         stopAllCustomAudio(!!opts.restart || switching);
         return;
       }
@@ -484,6 +486,7 @@
 
     stopBgm() {
       bgm.playing = false;
+      paused = false;
       pausedByVisibility = false;
       onBgmEnded = null;
       stopAllCustomAudio(true);
@@ -553,8 +556,9 @@
     },
 
     setPaused(flag) {
-      const pause = !!flag;
-      if (pause) {
+      paused = !!flag;
+      if (paused) {
+        pausedByVisibility = false;
         if (bgm.playing && !muted) {
           stopAllCustomAudio(false);
           if (bgm.timerId) {
@@ -799,7 +803,7 @@
       }
     }, false);
     const recoverAudioOnGesture = () => {
-      if (muted) return;
+      if (muted || paused) return;
       if (ctx && ctx.state !== 'running') {
         SoundFX.unlock();
       } else if (bgm.playing && !SoundFX.isCustomTrackActive(bgm.track) && !bgm.timerId) {
@@ -812,7 +816,7 @@
 
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) {
-        if (bgm.playing && !muted) {
+        if (!paused && bgm.playing && !muted) {
           pausedByVisibility = true;
           stopAllCustomAudio(false);
           if (bgm.timerId) {
@@ -825,7 +829,7 @@
         }
       } else if (pausedByVisibility) {
         pausedByVisibility = false;
-        if (bgm.playing && !muted) {
+        if (!paused && bgm.playing && !muted) {
           if (ctx && (ctx.state === 'suspended' || ctx.state === 'interrupted')) {
             ctx.resume().catch(() => {});
           }
